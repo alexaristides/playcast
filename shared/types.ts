@@ -1,0 +1,298 @@
+export type GameCategory = 'sports' | 'party' | 'skill' | 'holiday';
+
+export type GameId =
+  | 'bowling'
+  | 'tennis'
+  | 'archery'
+  | 'golf'
+  | 'homerun'
+  | 'bumper'
+  | 'coinrush'
+  | 'hotpotato'
+  | 'floorlava'
+  | 'tugofwar'
+  | 'fishing'
+  | 'rhythm'
+  | 'reflex'
+  | 'memory'
+  | 'trivia'
+  | 'snowball'
+  | 'sleigh'
+  | 'giftstack'
+  | 'chimney'
+  | 'cookie';
+
+export type ControllerLayout =
+  | 'bowling'
+  | 'tennis'
+  | 'archery'
+  | 'golf'
+  | 'swing'
+  | 'joystick_action'
+  | 'rhythm'
+  | 'reflex'
+  | 'memory'
+  | 'trivia'
+  | 'fishing'
+  | 'tug'
+  | 'steer'
+  | 'drop'
+  | 'chimney'
+  | 'cookie';
+
+export type PartyTheme = 'christmas' | 'wii' | 'neon';
+
+export type PartyModeType = 'quickplay' | 'board' | 'cup' | 'shuffle';
+
+export type RoomPhase =
+  | 'lobby'
+  | 'board'
+  | 'cup_intro'
+  | 'game_intro'
+  | 'playing'
+  | 'game_results'
+  | 'mode_results';
+
+export interface GameDefinition {
+  id: GameId;
+  title: string;
+  subtitle: string;
+  category: GameCategory;
+  icon: string;
+  accentColor: string;
+  minPlayers: number;
+  maxPlayers: number;
+  durationSec: number;
+  controllerLayout: ControllerLayout;
+  supportsMotion: boolean;
+  motionHint?: string;
+  controlsSummary: string;
+  howToPlay: string[];
+  actionLabel?: string;
+  holidayTag?: boolean;
+}
+
+export interface AvatarOption {
+  id: string;
+  name: string;
+  emoji: string;
+  baseSkin: string;
+  accent: string;
+  cheek: string;
+}
+
+export interface HatOption {
+  id: string;
+  name: string;
+  emoji: string;
+}
+
+export interface ColorOption {
+  id: string;
+  name: string;
+  hex: string;
+  light: string;
+  dark: string;
+}
+
+export interface PlayerProfile {
+  id: string;
+  name: string;
+  avatarId: string;
+  hatId: string;
+  color: string;
+  colorLight: string;
+  colorDark: string;
+  connected: boolean;
+  isVip: boolean;
+  isBot: boolean;
+  ready: boolean;
+  sessionScore: number;
+  wins: number;
+  joinedAt: number;
+}
+
+export interface GameResultEntry {
+  playerId: string;
+  name: string;
+  color: string;
+  avatarId: string;
+  hatId: string;
+  score: number;
+  rank: number;
+  pointsAwarded: number;
+  coinsAwarded: number;
+  statText: string;
+  awardTag?: string;
+}
+
+export interface GameResultsPayload {
+  gameId: GameId;
+  gameTitle: string;
+  entries: GameResultEntry[];
+  headline: string;
+  mvpPlayerId?: string;
+}
+
+export interface LobbyReactionEvent {
+  id: string;
+  playerId: string;
+  playerName: string;
+  color: string;
+  kind: 'snowball' | 'confetti' | 'cheer' | 'bell' | 'star';
+  x: number;
+  y: number;
+  timestamp: number;
+}
+
+export interface BoardTile {
+  index: number;
+  x: number; // normalized 0..100
+  y: number; // normalized 0..100
+  type: 'start' | 'coins' | 'present' | 'star_spot' | 'blizzard' | 'shortcut' | 'steal' | 'bonus';
+  label: string;
+}
+
+export interface BoardPlayerState {
+  playerId: string;
+  tileIndex: number;
+  coins: number;
+  stars: number;
+  lastRoll: number | null;
+  hasRolledThisTurn: boolean;
+  totalMoved: number;
+  minigameWins: number;
+  presentsOpened: number;
+}
+
+export interface BoardStateSnapshot {
+  turn: number;
+  maxTurns: number;
+  subPhase: 'rolling' | 'resolving' | 'star_offer' | 'pre_minigame' | 'finished';
+  activeRollerId: string | null;
+  starTileIndex: number;
+  starCost: number;
+  players: Record<string, BoardPlayerState>;
+  lastEvent: {
+    id: number;
+    playerId: string;
+    title: string;
+    detail: string;
+    kind: 'good' | 'chaos' | 'star' | 'neutral';
+  } | null;
+  pendingStarBuyerId: string | null;
+  upcomingMinigameId: GameId | null;
+}
+
+export interface CupDefinition {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  accent: string;
+  games: GameId[];
+}
+
+export interface CupStateSnapshot {
+  cupId: string;
+  title: string;
+  gameIds: GameId[];
+  currentIndex: number; // 0..gameIds.length-1
+  standings: Array<{
+    playerId: string;
+    points: number;
+    wins: number;
+  }>;
+  playedGames: GameId[];
+  isShuffle: boolean;
+}
+
+export interface ModeFinalAward {
+  title: string;
+  description: string;
+  playerId: string;
+  icon: string;
+}
+
+export interface ModeResultsPayload {
+  mode: PartyModeType;
+  title: string;
+  standings: Array<{
+    playerId: string;
+    name: string;
+    color: string;
+    avatarId: string;
+    hatId: string;
+    rank: number;
+    primaryScore: number;
+    primaryLabel: string;
+    secondaryScore: number;
+    secondaryLabel: string;
+  }>;
+  awards: ModeFinalAward[];
+}
+
+export interface GameSoundCue {
+  id: number;
+  sfx:
+    | 'tick'
+    | 'go'
+    | 'hit'
+    | 'smash'
+    | 'strike'
+    | 'coin'
+    | 'splash'
+    | 'boom'
+    | 'bell'
+    | 'cheer'
+    | 'wrong'
+    | 'whoosh'
+    | 'pop'
+    | 'win'
+    | 'dice'
+    | 'star';
+  pitch?: number;
+}
+
+export interface GameSnapshot {
+  gameId: GameId;
+  elapsed: number;
+  duration: number;
+  remaining: number;
+  phase: 'intro' | 'playing' | 'finished';
+  introRemaining: number;
+  hudMessage?: string;
+  scores: Record<string, number>;
+  playerStatus?: Record<string, string>;
+  state: Record<string, unknown>;
+  soundCue?: GameSoundCue | null;
+}
+
+export interface RoomSnapshot {
+  code: string;
+  theme: PartyTheme;
+  phase: RoomPhase;
+  mode: PartyModeType;
+  players: PlayerProfile[];
+  minPlayers: number;
+  maxPlayers: number;
+  activeGameId: GameId | null;
+  muted: boolean;
+  board: BoardStateSnapshot | null;
+  cup: CupStateSnapshot | null;
+  lastGameResults: GameResultsPayload | null;
+  modeResults: ModeResultsPayload | null;
+  joinUrl: string;
+}
+
+export interface PlayerInputPacket {
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface ServerNetworkInfo {
+  port: number;
+  lanIp: string;
+  joinBaseUrl: string;
+  isHttps: boolean;
+}

@@ -1,0 +1,12 @@
+services:
+  playcast:
+    build: .
+    container_name: playcast-tv
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      # Optional: set PUBLIC_URL if hosting behind a public HTTPS domain
+      # - PUBLIC_URL=https://party.yourdomain.com
+    restart: unless-stopped

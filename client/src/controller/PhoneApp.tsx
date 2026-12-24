@@ -1,0 +1,677 @@
+import React, { useEffect, useState } from 'react';
+import { AVATAR_OPTIONS, HAT_OPTIONS, PLAYER_COLORS } from '@shared/avatars';
+import { CUPS } from '@shared/cups';
+import { GAMES } from '@shared/games';
+import type {
+  GameId,
+  GameSnapshot,
+  LobbyReactionEvent,
+  PlayerInputPacket,
+  PlayerProfile,
+  RoomSnapshot,
+} from '@shared/types';
+import { Crown, Dice5, Gamepad2, Sparkles, Trophy, Wifi, WifiOff } from 'lucide-react';
+import { PlayerAvatar } from '../components/PlayerAvatar';
+import { getSocket } from '../lib/socket';
+import { GameControllerPad } from './controls/GameControllerPad';
+import { useMotionController, useWakeLock, vibrate } from './useMotion';
+
+interface PhoneAppProps {
+  initialRoomCode?: string;
+}
+
+const STORAGE_KEY = 'playcast_phone_session_v1';
+
+export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
+  const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
+  const [name, setName] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').name || '';
+    } catch {
+      return '';
+    }
+  });
+  const [avatarId, setAvatarId] = useState(AVATAR_OPTIONS[0].id);
+  const [hatId, setHatId] = useState(HAT_OPTIONS[0].id);
+  const [colorId, setColorId] = useState(PLAYER_COLORS[0].id);
+
+  const [connected, setConnected] = useState(true);
+  const [joinedPlayer, setJoinedPlayer] = useState<PlayerProfile | null>(null);
+  const [room, setRoom] = useState<RoomSnapshot | null>(null);
+  const [gameSnap, setGameSnap] = useState<GameSnapshot | null>(null);
+  const [joinError, setJoinError] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [vipPanel, setVipPanel] = useState<'toys' | 'remote'>('toys');
+  const [scorePop, setScorePop] = useState<string>('');
+  const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
+  const prevScoreRef = React.useRef<number>(0);
+
+  useWakeLock(Boolean(joinedPlayer));
+
+  const boardMotion = useMotionController({
+    enabled: Boolean(room?.phase === 'board' && room.board?.activeRollerId === joinedPlayer?.id),
+    onSwing: () => {
+      getSocket().emit('board:roll');
+    },
+  });
+
+  useEffect(() => {
+    const socket = getSocket();
+
+    const onConnect = () => {
+      setConnected(true);
+      // Auto-rejoin if we have a saved session for this room
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        const targetCode = (initialRoomCode || saved.code || '').toUpperCase();
+        if (saved.token && targetCode && saved.code === targetCode) {
+          socket.emit(
+            'player:join',
+            { code: targetCode, token: saved.token, name: saved.name },
+            (resp: { ok?: boolean; player?: PlayerProfile; token?: string; room?: RoomSnapshot }) => {
+              if (resp?.ok && resp.player && resp.room) {
+                setJoinedPlayer(resp.player);
+                setRoom(resp.room);
+                setRoomCode(resp.room.code);
+              }
+            }
+          );
+        }
+      } catch {
+        // Ignore corrupt localStorage
+      }
+    };
+
+    const onDisconnect = () => setConnected(false);
+
+    const onRoomState = (snap: RoomSnapshot) => {
+      setRoom(snap);
+      if (snap.phase !== 'playing' && snap.phase !== 'game_intro') {
+        setGameSnap(null);
+      }
+      setJoinedPlayer((prev) => {
+        if (!prev) return prev;
+        return snap.players.find((p) => p.id === prev.id) ?? prev;
+      });
+    };
+
+    const onGameState = (snap: GameSnapshot) => {
+      setGameSnap(snap);
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('room:state', onRoomState);
+    socket.on('game:state', onGameState);
+
+    if (socket.connected) onConnect();
+
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('room:state', onRoomState);
+      socket.off('game:state', onGameState);
+    };
+  }, [initialRoomCode]);
+
+  const handleJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = roomCode.trim().toUpperCase();
+    if (cleanCode.length < 4) {
+      setJoinError('Enter the 4-letter Room Code shown on the TV!');
+      return;
+    }
+    setJoining(true);
+    setJoinError('');
+    vibrate(20);
+
+    getSocket().emit(
+      'player:join',
+      {
+        code: cleanCode,
+        name: name.trim() || undefined,
+        avatarId,
+        hatId,
+        colorId,
+      },
+      (resp: { ok?: boolean; error?: string; player?: PlayerProfile; token?: string; room?: RoomSnapshot }) => {
+        setJoining(false);
+        if (!resp?.ok || !resp.player || !resp.room) {
+          setJoinError(resp?.error || 'Could not join room');
+          return;
+        }
+        setJoinedPlayer(resp.player);
+        setRoom(resp.room);
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ code: resp.room.code, token: resp.token, name: resp.player.name })
+          );
+        } catch {
+          // Ignore private browsing storage error
+        }
+      }
+    );
+  };
+
+  const sendInput = (packet: PlayerInputPacket) => {
+    getSocket().emit('game:input', packet);
+  };
+
+  const sendControl = (event: string, payload?: Record<string, unknown>) => {
+    vibrate(15);
+    getSocket().emit(event, payload ?? {}, (resp?: { ok?: boolean; error?: string }) => {
+      if (resp && resp.ok === false && resp.error) {
+        setJoinError(resp.error);
+        setTimeout(() => setJoinError(''), 3000);
+      }
+    });
+  };
+
+  const myScore = joinedPlayer
+    ? room?.phase === 'playing' || room?.phase === 'game_intro'
+      ? (gameSnap?.scores[joinedPlayer.id] ?? 0)
+      : joinedPlayer.sessionScore
+    : 0;
+  const myStatus = joinedPlayer
+    ? room?.phase === 'playing' || room?.phase === 'game_intro'
+      ? (gameSnap?.playerStatus?.[joinedPlayer.id] ?? '')
+      : room?.phase === 'board' && room.board
+      ? `Turn ${room.board.turn}/${room.board.maxTurns} · 💰 ${room.board.players[joinedPlayer.id]?.coins ?? 0} Coins`
+      : ''
+    : '';
+
+  useEffect(() => {
+    if (!joinedPlayer) return;
+    const delta = myScore - prevScoreRef.current;
+    if (delta > 0 && room?.phase === 'playing') {
+      setScorePop(`+${delta}!`);
+      setHitPulse('score');
+      vibrate(delta >= 50 ? [18, 25, 32] : 15);
+      const t = setTimeout(() => {
+        setScorePop('');
+        setHitPulse('none');
+      }, 650);
+      prevScoreRef.current = myScore;
+      return () => clearTimeout(t);
+    }
+    prevScoreRef.current = myScore;
+  }, [myScore, joinedPlayer, room?.phase]);
+
+  useEffect(() => {
+    if (!joinedPlayer || room?.phase !== 'playing') return;
+    const lower = myStatus.toLowerCase();
+    if (lower.includes('bomb') || lower.includes('chilled') || lower.includes('splash') || lower.includes('false start') || lower.includes('snapped')) {
+      setHitPulse('danger');
+      vibrate([40, 20, 40]);
+      const t = setTimeout(() => setHitPulse('none'), 550);
+      return () => clearTimeout(t);
+    }
+  }, [myStatus, joinedPlayer, room?.phase]);
+
+  const selectedColorHex = PLAYER_COLORS.find((c) => c.id === colorId)?.hex ?? PLAYER_COLORS[0].hex;
+
+  // ======================================================
+  // VIEW A: PHONE JOIN & AVATAR CUSTOMIZER
+  // ======================================================
+  if (!joinedPlayer || !room) {
+    return (
+      <div className="min-h-[100dvh] theme-christmas text-white flex flex-col justify-between p-5 max-w-md mx-auto">
+        <div className="text-center pt-2">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-extrabold text-amber-300 mb-2">
+            <span>📱</span>
+            <span>PHONE CONTROLLER</span>
+          </div>
+          <h1 className="font-display text-3xl font-black tracking-tight">Join PLAYCAST TV</h1>
+        </div>
+
+        <form onSubmit={handleJoin} className="glass-dark rounded-3xl p-5 my-4 space-y-4">
+          {/* Live Expressive Avatar Preview */}
+          <div className="flex justify-center">
+            <PlayerAvatar avatarId={avatarId} hatId={hatId} color={selectedColorHex} size={86} bounce />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] font-extrabold uppercase opacity-75">TV Room Code</label>
+              <input
+                data-testid="room-code-input"
+                value={roomCode}
+                onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 4))}
+                placeholder="ABCD"
+                className="mt-1 w-full px-3.5 py-3 rounded-2xl bg-slate-900/90 border border-white/20 font-display font-black text-xl tracking-widest text-center uppercase text-amber-400 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-extrabold uppercase opacity-75">Your Name</label>
+              <input
+                data-testid="player-name-input"
+                value={name}
+                onChange={(e) => setName(e.target.value.slice(0, 14))}
+                placeholder="e.g. Alex"
+                className="mt-1 w-full px-3.5 py-3 rounded-2xl bg-slate-900/90 border border-white/20 font-bold text-base focus:outline-none focus:border-sky-400"
+              />
+            </div>
+          </div>
+
+          {/* Character Picker */}
+          <div>
+            <div className="text-[11px] font-extrabold uppercase opacity-75 mb-1.5">Pick Character</div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {AVATAR_OPTIONS.map((a) => (
+                <button
+                  type="button"
+                  key={a.id}
+                  onClick={() => {
+                    setAvatarId(a.id);
+                    vibrate(10);
+                  }}
+                  className={`py-2 rounded-xl text-xl border transition ${
+                    avatarId === a.id ? 'bg-amber-400/25 border-amber-400 scale-105' : 'bg-white/5 border-white/10'
+                  }`}
+                >
+                  {a.emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Holiday Hat Picker */}
+          <div>
+            <div className="text-[11px] font-extrabold uppercase opacity-75 mb-1.5">Holiday Hat</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {HAT_OPTIONS.map((h) => (
+                <button
+                  type="button"
+                  key={h.id}
+                  onClick={() => {
+                    setHatId(h.id);
+                    vibrate(10);
+                  }}
+                  className={`py-1.5 px-1 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
+                    hatId === h.id ? 'bg-rose-500/35 border-rose-300' : 'bg-white/5 border-white/10'
+                  }`}
+                >
+                  <span>{h.emoji}</span>
+                  <span className="truncate">{h.name.split(' ')[0]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Color Swatches */}
+          <div>
+            <div className="text-[11px] font-extrabold uppercase opacity-75 mb-1.5">Controller Color</div>
+            <div className="flex justify-between gap-1.5">
+              {PLAYER_COLORS.map((c) => (
+                <button
+                  type="button"
+                  key={c.id}
+                  onClick={() => {
+                    setColorId(c.id);
+                    vibrate(10);
+                  }}
+                  className={`w-9 h-9 rounded-full border-2 transition ${
+                    colorId === c.id ? 'border-white scale-110 ring-2 ring-amber-300' : 'border-transparent opacity-80'
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                  aria-label={c.name}
+                />
+              ))}
+            </div>
+          </div>
+
+          {joinError && (
+            <div className="p-3 rounded-xl bg-rose-600/90 text-xs font-bold text-center">{joinError}</div>
+          )}
+
+          <button
+            type="submit"
+            data-testid="join-submit-btn"
+            disabled={joining}
+            className="tactile-btn w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-500 to-emerald-500 text-white font-display font-black text-xl shadow-2xl disabled:opacity-50"
+          >
+            {joining ? 'Connecting…' : 'JOIN LIVING ROOM TV 🚀'}
+          </button>
+        </form>
+
+        <div className="text-center text-xs opacity-60 pb-2">
+          Look at the TV screen for the 4-letter Room Code
+        </div>
+      </div>
+    );
+  }
+
+  // ======================================================
+  // VIEW B: ACTIVE PHONE CONTROLLER SHELL
+  // ======================================================
+  return (
+    <div
+      className={`h-[100dvh] w-full theme-christmas text-white flex flex-col overflow-hidden max-w-lg mx-auto transition-shadow duration-200 ${
+        hitPulse === 'score'
+          ? 'ring-4 ring-inset ring-amber-300 shadow-[inset_0_0_40px_rgba(251,191,36,0.35)]'
+          : hitPulse === 'danger'
+          ? 'ring-4 ring-inset ring-rose-500 shadow-[inset_0_0_40px_rgba(244,63,94,0.4)]'
+          : ''
+      }`}
+    >
+      {/* Persistent Top Controller Strip */}
+      <div
+        className="px-4 py-2.5 flex items-center justify-between border-b border-white/15 shrink-0 relative"
+        style={{ background: `linear-gradient(90deg, ${joinedPlayer.colorDark}dd, #0F172Add)` }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <PlayerAvatar avatarId={joinedPlayer.avatarId} hatId={joinedPlayer.hatId} color={joinedPlayer.color} size={38} />
+          <div className="min-w-0">
+            <div className="font-display font-black text-base truncate flex items-center gap-1">
+              <span>{joinedPlayer.name}</span>
+              {joinedPlayer.isVip && <Crown className="w-4 h-4 text-amber-300 shrink-0" />}
+            </div>
+            <div className="text-[11px] font-bold opacity-85 truncate">
+              {myStatus || `Room ${room.code} · ${room.players.length} Players`}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 relative">
+          {scorePop && (
+            <span className="absolute -left-14 top-0.5 px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 font-display font-black text-xs animate-bounce">
+              {scorePop}
+            </span>
+          )}
+          <div className="px-3 py-1 rounded-xl bg-black/35 font-display font-black text-sm text-amber-300">
+            {myScore} pts
+          </div>
+          {connected ? <Wifi className="w-4 h-4 text-emerald-400" /> : <WifiOff className="w-4 h-4 text-rose-400" />}
+        </div>
+      </div>
+
+      {joinError && (
+        <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold text-center">{joinError}</div>
+      )}
+
+      {/* 1. LOBBY PHONE SCREEN (Toys + VIP Couch Remote!) */}
+      {room.phase === 'lobby' && (
+        <div className="flex-1 flex flex-col p-4 gap-3 overflow-y-auto">
+          {joinedPlayer.isVip && (
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/10">
+              <button
+                onClick={() => setVipPanel('remote')}
+                className={`py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                  vipPanel === 'remote' ? 'bg-amber-400 text-slate-950' : 'opacity-80'
+                }`}
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span>VIP TV Remote</span>
+              </button>
+              <button
+                onClick={() => setVipPanel('toys')}
+                className={`py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                  vipPanel === 'toys' ? 'bg-amber-400 text-slate-950' : 'opacity-80'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Lobby Toys</span>
+              </button>
+            </div>
+          )}
+
+          {(!joinedPlayer.isVip || vipPanel === 'toys') && (
+            <div className="flex-1 flex flex-col justify-between gap-4">
+              <div className="glass-dark rounded-3xl p-5 text-center">
+                <div className="flex justify-center mb-2">
+                  <PlayerAvatar
+                    avatarId={joinedPlayer.avatarId}
+                    hatId={joinedPlayer.hatId}
+                    color={joinedPlayer.color}
+                    size={76}
+                    bounce
+                  />
+                </div>
+                <h2 className="font-display text-2xl font-black">You&apos;re In! 🎉</h2>
+                <p className="text-xs opacity-80 mt-1">
+                  {joinedPlayer.isVip
+                    ? 'You are VIP 👑 — switch to VIP TV Remote above to start games from the couch!'
+                    : 'Look at the TV — waiting for the host to start a game!'}
+                </p>
+              </div>
+
+              <div>
+                <div className="text-xs font-extrabold uppercase opacity-75 text-center mb-2">
+                  Tap to Toss onto the TV Screen!
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {(
+                    [
+                      { kind: 'snowball', label: 'Throw Snowball', emoji: '❄️', cls: 'bg-sky-500/30 border-sky-300/40' },
+                      { kind: 'confetti', label: 'Pop Confetti', emoji: '🎉', cls: 'bg-rose-500/30 border-rose-300/40' },
+                      { kind: 'bell', label: 'Jingle Bell', emoji: '🔔', cls: 'bg-amber-500/30 border-amber-300/40' },
+                      { kind: 'star', label: 'Gold Star', emoji: '⭐', cls: 'bg-emerald-500/30 border-emerald-300/40' },
+                    ] as Array<{ kind: LobbyReactionEvent['kind']; label: string; emoji: string; cls: string }>
+                  ).map((btn) => (
+                    <button
+                      key={btn.kind}
+                      onClick={() => {
+                        vibrate(15);
+                        getSocket().emit('player:lobby_reaction', { kind: btn.kind });
+                      }}
+                      className={`tactile-btn py-5 rounded-2xl border font-display font-extrabold text-sm flex flex-col items-center gap-1 ${btn.cls}`}
+                    >
+                      <span className="text-3xl">{btn.emoji}</span>
+                      <span>{btn.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {joinedPlayer.isVip && vipPanel === 'remote' && (
+            <div className="space-y-3 pb-6">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold opacity-80">{room.players.length}/8 Players in Lobby</span>
+                <button
+                  onClick={() => sendControl('control:add_bot')}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-500/30 border border-emerald-400/40 text-xs font-extrabold"
+                >
+                  + Add AI Bot
+                </button>
+              </div>
+
+              <button
+                onClick={() => sendControl('control:start_board', { maxTurns: 5 })}
+                className="tactile-btn w-full p-4 rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 text-left flex items-center gap-3 shadow-xl"
+              >
+                <Dice5 className="w-8 h-8 shrink-0" />
+                <div>
+                  <div className="font-display font-black text-base">🎄 Christmas Party Board (5 Turns)</div>
+                  <div className="text-xs opacity-90">Mario Party-style Star Trail!</div>
+                </div>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                {CUPS.map((cup) => (
+                  <button
+                    key={cup.id}
+                    onClick={() => sendControl('control:start_cup', { cupId: cup.id })}
+                    className="tactile-btn p-3 rounded-2xl bg-white/10 border border-white/15 text-left"
+                  >
+                    <div className="text-xl">{cup.icon}</div>
+                    <div className="font-display font-extrabold text-xs mt-1">{cup.title}</div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="text-xs font-extrabold uppercase opacity-75 pt-2 flex items-center gap-1.5">
+                <Gamepad2 className="w-4 h-4" />
+                <span>Quick-Launch Any of 20 Games</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {GAMES.map((g) => (
+                  <button
+                    key={g.id}
+                    onClick={() => sendControl('control:start_game', { gameId: g.id as GameId })}
+                    className="tactile-btn p-2.5 rounded-xl bg-white/8 border border-white/12 flex items-center gap-2 text-left"
+                  >
+                    <span className="text-xl">{g.icon}</span>
+                    <span className="font-bold text-xs truncate">{g.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. CUP INTRO PHONE REMOTE */}
+      {room.phase === 'cup_intro' && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
+          <Trophy className="w-16 h-16 text-amber-400 animate-bounce-soft" />
+          <h2 className="font-display text-3xl font-black">{room.cup?.title}</h2>
+          <p className="text-sm opacity-80">5 epic games ahead — watch the TV!</p>
+          {joinedPlayer.isVip && (
+            <button
+              onClick={() => sendControl('control:continue')}
+              className="tactile-btn w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 font-display font-black text-xl shadow-xl"
+            >
+              START EVENT #1 🚀
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 3. CHRISTMAS BOARD MODE CONTROLLER (Dice Roll + Star Purchase!) */}
+      {room.phase === 'board' && room.board && (
+        <div className="controller-surface flex-1 flex flex-col justify-between p-5 gap-4">
+          <div className="glass-dark rounded-2xl p-4 flex items-center justify-around text-center">
+            <div>
+              <div className="text-xs opacity-70 font-bold">STARS</div>
+              <div className="font-display font-black text-2xl text-amber-400">
+                ⭐ {room.board.players[joinedPlayer.id]?.stars ?? 0}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs opacity-70 font-bold">COINS</div>
+              <div className="font-display font-black text-2xl text-sky-400">
+                💰 {room.board.players[joinedPlayer.id]?.coins ?? 0}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs opacity-70 font-bold">TURN</div>
+              <div className="font-display font-black text-2xl">
+                {room.board.turn}/{room.board.maxTurns}
+              </div>
+            </div>
+          </div>
+
+          {room.board.subPhase === 'star_offer' && room.board.pendingStarBuyerId === joinedPlayer.id ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-4 text-center">
+              <div className="text-7xl animate-bounce-soft">⭐</div>
+              <h2 className="font-display text-3xl font-black text-amber-300">BUY GOLDEN STAR?</h2>
+              <p className="text-sm opacity-85">Costs {room.board.starCost} Coins!</p>
+              <div className="grid grid-cols-2 gap-3 w-full">
+                <button
+                  onClick={() => {
+                    vibrate([25, 30, 50]);
+                    getSocket().emit('board:star_decision', { buy: true });
+                  }}
+                  className="tactile-btn py-5 rounded-2xl bg-amber-400 text-slate-950 font-display font-black text-xl"
+                >
+                  ⭐ YES! BUY!
+                </button>
+                <button
+                  onClick={() => getSocket().emit('board:star_decision', { buy: false })}
+                  className="tactile-btn py-5 rounded-2xl bg-white/15 font-display font-bold text-lg"
+                >
+                  Save Coins
+                </button>
+              </div>
+            </div>
+          ) : room.board.subPhase === 'rolling' && room.board.activeRollerId === joinedPlayer.id ? (
+            <button
+              data-testid="board-roll-btn"
+              onClick={() => {
+                vibrate([25, 25, 35]);
+                getSocket().emit('board:roll');
+              }}
+              className="tactile-btn flex-1 rounded-[2rem] bg-gradient-to-br from-amber-300 via-amber-500 to-rose-500 text-slate-950 border-4 border-white font-display font-black text-4xl shadow-2xl flex flex-col items-center justify-center gap-3 animate-pulse"
+            >
+              <span className="text-7xl">🎲</span>
+              <span>TAP TO ROLL!</span>
+              {boardMotion.status === 'enabled' && (
+                <span className="text-xs font-extrabold">Or shake your phone!</span>
+              )}
+            </button>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 opacity-85">
+              <div className="text-6xl">🎄</div>
+              <div className="font-display text-2xl font-black">Watch the TV Board!</div>
+              <p className="text-sm opacity-75">
+                {room.board.subPhase === 'pre_minigame'
+                  ? 'Minigame starting in a moment — get ready!'
+                  : `${
+                      room.players.find((p) => p.id === room.board?.activeRollerId)?.name ?? 'Another player'
+                    } is taking their turn…`}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. ACTIVE GAME BESPOKE CONTROLLER */}
+      {(room.phase === 'game_intro' || room.phase === 'playing') && gameSnap && (
+        <GameControllerPad player={joinedPlayer} snapshot={gameSnap} sendInput={sendInput} />
+      )}
+
+      {/* 5. RESULTS PHONE SCREEN + VIP REMOTE */}
+      {(room.phase === 'game_results' || room.phase === 'mode_results') && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-5">
+          {(() => {
+            const myEntry = room.lastGameResults?.entries.find((e) => e.playerId === joinedPlayer.id);
+            const myMode = room.modeResults?.standings.find((s) => s.playerId === joinedPlayer.id);
+            const rank = myMode?.rank ?? myEntry?.rank ?? 1;
+            const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '🎉';
+            return (
+              <>
+                <div className="text-7xl animate-bounce-soft">{medal}</div>
+                <h2 className="font-display text-4xl font-black">Rank #{rank}!</h2>
+                <p className="text-base font-bold text-amber-300">
+                  {myMode
+                    ? `${myMode.primaryScore} ${myMode.primaryLabel}`
+                    : myEntry?.statText ?? 'Great match!'}
+                </p>
+              </>
+            );
+          })()}
+
+          {joinedPlayer.isVip ? (
+            <div className="w-full space-y-2.5 mt-2">
+              <button
+                onClick={() => sendControl('control:continue')}
+                className="tactile-btn w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 font-display font-black text-xl shadow-xl"
+              >
+                Continue →
+              </button>
+              {room.phase === 'game_results' && room.mode === 'quickplay' && (
+                <button
+                  onClick={() => sendControl('control:replay')}
+                  className="tactile-btn w-full py-3.5 rounded-2xl bg-white/15 font-bold"
+                >
+                  🔁 Play Again
+                </button>
+              )}
+              <button
+                onClick={() => sendControl('control:return_lobby')}
+                className="tactile-btn w-full py-3 rounded-2xl bg-white/10 text-sm font-bold"
+              >
+                🏠 Back to Lobby
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs opacity-70">Check out the podium on the TV!</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

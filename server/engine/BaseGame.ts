@@ -1,0 +1,228 @@
+import { RANK_COINS, RANK_POINTS } from '../../shared/cups.js';
+import { GAME_MAP } from '../../shared/games.js';
+import type {
+  GameDefinition,
+  GameId,
+  GameResultEntry,
+  GameResultsPayload,
+  GameSnapshot,
+  GameSoundCue,
+  PlayerInputPacket,
+  PlayerProfile,
+} from '../../shared/types.js';
+
+export function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function safeNumber(value: unknown, fallback = 0): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function randRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+export function randInt(min: number, max: number): number {
+  return Math.floor(randRange(min, max + 1));
+}
+
+export function pickRandom<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+export abstract class BaseGame {
+  public readonly id: GameId;
+  public readonly definition: GameDefinition;
+  protected readonly players: PlayerProfile[];
+  protected readonly playerMap: Map<string, PlayerProfile>;
+
+  public phase: 'intro' | 'playing' | 'finished' = 'intro';
+  public elapsed = 0;
+  public duration: number;
+  public introRemaining: number;
+  public scores: Record<string, number> = {};
+  protected playerStatus: Record<string, string> = {};
+  protected hudMessage = '';
+  protected soundCue: GameSoundCue | null = null;
+  private soundSeq = 0;
+  private botTimers: Record<string, number> = {};
+
+  constructor(id: GameId, players: PlayerProfile[], options?: { introDuration?: number; durationOverride?: number }) {
+    this.id = id;
+    this.definition = GAME_MAP[id];
+    this.players = players.map((p) => ({ ...p }));
+    this.playerMap = new Map(this.players.map((p) => [p.id, p]));
+    this.duration = options?.durationOverride ?? this.definition.durationSec;
+    this.introRemaining = options?.introDuration ?? 3.2;
+
+    for (const p of this.players) {
+      this.scores[p.id] = 0;
+      this.playerStatus[p.id] = 'Ready';
+      this.botTimers[p.id] = randRange(0.15, 0.5);
+    }
+  }
+
+  public init(): void {
+    this.onInit();
+  }
+
+  public skipIntro(): void {
+    if (this.phase === 'intro') {
+      this.introRemaining = 0;
+      this.startPlaying();
+    }
+  }
+
+  protected startPlaying(): void {
+    if (this.phase !== 'intro') return;
+    this.phase = 'playing';
+    this.emitSound('go');
+    this.onStart();
+  }
+
+  public forceFinish(): void {
+    if (this.phase === 'finished') return;
+    this.phase = 'finished';
+    this.onFinish();
+    this.emitSound('win');
+  }
+
+  public step(rawDt: number): void {
+    if (this.phase === 'finished') return;
+    const dt = clamp(rawDt, 0.001, 0.15);
+
+    if (this.phase === 'intro') {
+      this.introRemaining -= dt;
+      if (this.introRemaining <= 0) {
+        this.introRemaining = 0;
+        this.startPlaying();
+      }
+      return;
+    }
+
+    this.elapsed += dt;
+
+    // Run bots
+    for (const p of this.players) {
+      if (p.isBot) {
+        this.botTimers[p.id] = (this.botTimers[p.id] ?? 0.25) - dt;
+        this.onBotStep(p.id, dt, this.botTimers[p.id] <= 0);
+        if (this.botTimers[p.id] <= 0) {
+          this.botTimers[p.id] = randRange(0.18, 0.48);
+        }
+      }
+    }
+
+    this.onTick(dt);
+
+    if (this.elapsed >= this.duration && this.phase === 'playing') {
+      this.forceFinish();
+    }
+  }
+
+  public handleInput(playerId: string, packet: PlayerInputPacket): void {
+    if (this.phase !== 'playing') return;
+    if (!this.playerMap.has(playerId)) return;
+    if (!packet || typeof packet.type !== 'string') return;
+    this.onInput(playerId, packet);
+  }
+
+  public updatePlayerConnection(playerId: string, connected: boolean): void {
+    const p = this.playerMap.get(playerId);
+    if (p) p.connected = connected;
+  }
+
+  protected addScore(playerId: string, delta: number): void {
+    if (!this.playerMap.has(playerId) || !Number.isFinite(delta)) return;
+    this.scores[playerId] = Math.max(0, Math.round((this.scores[playerId] ?? 0) + delta));
+  }
+
+  protected setScore(playerId: string, value: number): void {
+    if (!this.playerMap.has(playerId) || !Number.isFinite(value)) return;
+    this.scores[playerId] = Math.max(0, Math.round(value));
+  }
+
+  protected emitSound(sfx: GameSoundCue['sfx'], pitch?: number): void {
+    this.soundSeq += 1;
+    this.soundCue = { id: this.soundSeq, sfx, pitch };
+  }
+
+  public getSnapshot(): GameSnapshot {
+    return {
+      gameId: this.id,
+      elapsed: Number(this.elapsed.toFixed(2)),
+      duration: this.duration,
+      remaining: Math.max(0, Number((this.duration - this.elapsed).toFixed(2))),
+      phase: this.phase,
+      introRemaining: Math.max(0, Number(this.introRemaining.toFixed(2))),
+      hudMessage: this.hudMessage,
+      scores: { ...this.scores },
+      playerStatus: { ...this.playerStatus },
+      state: this.serializeState(),
+      soundCue: this.soundCue,
+    };
+  }
+
+  public getResults(): GameResultsPayload {
+    const sorted = [...this.players].sort((a, b) => {
+      const diff = (this.scores[b.id] ?? 0) - (this.scores[a.id] ?? 0);
+      if (diff !== 0) return diff;
+      return a.joinedAt - b.joinedAt;
+    });
+
+    const entries: GameResultEntry[] = [];
+    let currentRank = 1;
+
+    for (let i = 0; i < sorted.length; i++) {
+      const p = sorted[i];
+      const score = this.scores[p.id] ?? 0;
+      if (i > 0 && score < (this.scores[sorted[i - 1].id] ?? 0)) {
+        currentRank = i + 1;
+      }
+      const rankIdx = clamp(currentRank - 1, 0, RANK_POINTS.length - 1);
+      entries.push({
+        playerId: p.id,
+        name: p.name,
+        color: p.color,
+        avatarId: p.avatarId,
+        hatId: p.hatId,
+        score,
+        rank: currentRank,
+        pointsAwarded: RANK_POINTS[rankIdx] ?? 1,
+        coinsAwarded: RANK_COINS[rankIdx] ?? 2,
+        statText: this.getPlayerStatText(p.id),
+        awardTag: currentRank === 1 ? 'Champion' : currentRank === 2 ? 'Runner-Up' : undefined,
+      });
+    }
+
+    const winner = entries[0];
+    const tiedWinners = entries.filter((e) => e.rank === 1);
+    const headline =
+      tiedWinners.length > 1
+        ? `Photo Finish Tie: ${tiedWinners.map((w) => w.name).join(' & ')}!`
+        : `${winner?.name ?? 'Someone'} wins ${this.definition.title}!`;
+
+    return {
+      gameId: this.id,
+      gameTitle: this.definition.title,
+      entries,
+      headline,
+      mvpPlayerId: winner?.playerId,
+    };
+  }
+
+  protected getPlayerStatText(playerId: string): string {
+    return `${this.scores[playerId] ?? 0} pts`;
+  }
+
+  protected abstract onInit(): void;
+  protected onStart(): void {}
+  protected abstract onTick(dt: number): void;
+  protected abstract onInput(playerId: string, packet: PlayerInputPacket): void;
+  protected abstract onBotStep(botId: string, dt: number, pulse: boolean): void;
+  protected onFinish(): void {}
+  protected abstract serializeState(): Record<string, unknown>;
+}
