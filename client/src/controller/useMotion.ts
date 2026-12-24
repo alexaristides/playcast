@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  MotionFusionEngine,
+  type CalibratedTilt,
+  type MotionSensitivity,
+  type SwingProfile,
+  type SwingResult,
+} from './motionEngine';
 
-export type MotionStatus = 'unsupported' | 'prompt' | 'enabled' | 'denied';
+export type MotionStatus = 'unsupported' | 'needs_https' | 'prompt' | 'enabled' | 'denied';
+
+const SENS_KEY = 'playcast_motion_sensitivity';
 
 export function vibrate(pattern: number | number[] = 18): void {
   try {
@@ -16,7 +25,11 @@ export function useWakeLock(active: boolean): void {
   useEffect(() => {
     if (!active || typeof navigator === 'undefined') return;
     let sentinel: { release: () => Promise<void> } | null = null;
-    const wl = (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    const wl = (
+      navigator as unknown as {
+        wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> };
+      }
+    ).wakeLock;
     if (wl) {
       wl.request('screen')
         .then((s) => {
@@ -30,71 +43,182 @@ export function useWakeLock(active: boolean): void {
   }, [active]);
 }
 
+function detectInitialStatus(): MotionStatus {
+  if (typeof window === 'undefined') return 'unsupported';
+  if (typeof DeviceMotionEvent === 'undefined' && typeof DeviceOrientationEvent === 'undefined') {
+    return 'unsupported';
+  }
+  const isLocal =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  if (!window.isSecureContext && !isLocal) {
+    return 'needs_https';
+  }
+  const dme = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
+  const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
+  if (typeof dme?.requestPermission === 'function' || typeof doe?.requestPermission === 'function') {
+    return 'prompt';
+  }
+  return 'enabled';
+}
+
 export function useMotionController(options: {
   enabled: boolean;
-  onSwing?: (power: number, tiltX: number) => void;
-  onTilt?: (steer: number) => void;
+  profile?: SwingProfile;
+  onSwing?: (result: SwingResult) => void;
+  onTilt?: (tilt: CalibratedTilt) => void;
 }) {
-  const [status, setStatus] = useState<MotionStatus>(() => {
-    if (typeof window === 'undefined' || typeof DeviceMotionEvent === 'undefined') return 'unsupported';
-    const dme = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
-    return typeof dme.requestPermission === 'function' ? 'prompt' : 'enabled';
+  const [status, setStatus] = useState<MotionStatus>(detectInitialStatus);
+  const [sensorAlive, setSensorAlive] = useState(false);
+  const [sensitivity, setSensitivityState] = useState<MotionSensitivity>(() => {
+    try {
+      const saved = localStorage.getItem(SENS_KEY);
+      if (saved === 'gentle' || saved === 'standard' || saved === 'pro') return saved;
+    } catch {
+      // ignore
+    }
+    return 'standard';
   });
+  const [liveTilt, setLiveTilt] = useState<CalibratedTilt>({
+    steerX: 0,
+    aimY: 0,
+    rawRollDeg: 0,
+    rawPitchDeg: 0,
+  });
+  const [liveIntensity, setLiveIntensity] = useState(0);
+  const [lastSwing, setLastSwing] = useState<SwingResult | null>(null);
 
-  const lastSwingRef = useRef(0);
-  const lastTiltRef = useRef(0);
+  const engineRef = useRef<MotionFusionEngine | null>(null);
+  if (!engineRef.current) {
+    engineRef.current = new MotionFusionEngine();
+    engineRef.current.setSensitivity(sensitivity);
+  }
+
   const onSwingRef = useRef(options.onSwing);
   const onTiltRef = useRef(options.onTilt);
+  const profileRef = useRef<SwingProfile>(options.profile ?? 'generic');
   onSwingRef.current = options.onSwing;
   onTiltRef.current = options.onTilt;
+  profileRef.current = options.profile ?? 'generic';
 
-  const requestPermission = useCallback(async () => {
-    if (typeof DeviceMotionEvent === 'undefined') {
-      setStatus('unsupported');
-      return;
+  const setSensitivity = useCallback((s: MotionSensitivity) => {
+    setSensitivityState(s);
+    engineRef.current?.setSensitivity(s);
+    try {
+      localStorage.setItem(SENS_KEY, s);
+    } catch {
+      // ignore
     }
+  }, []);
+
+  const recenter = useCallback(() => {
+    engineRef.current?.recenter();
+    setLiveTilt({ steerX: 0, aimY: 0, rawRollDeg: 0, rawPitchDeg: 0 });
+    vibrate([12, 20, 12]);
+  }, []);
+
+  const requestPermission = useCallback(async (): Promise<MotionStatus> => {
+    if (typeof window === 'undefined') return 'unsupported';
+    const isLocal =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (!window.isSecureContext && !isLocal) {
+      setStatus('needs_https');
+      return 'needs_https';
+    }
+
     const dme = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
-    if (typeof dme.requestPermission === 'function') {
-      try {
+    const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
+
+    try {
+      let granted = true;
+      if (typeof dme?.requestPermission === 'function') {
         const res = await dme.requestPermission();
-        setStatus(res === 'granted' ? 'enabled' : 'denied');
-      } catch {
-        setStatus('denied');
+        if (res !== 'granted') granted = false;
       }
-    } else {
-      setStatus('enabled');
+      if (typeof doe?.requestPermission === 'function') {
+        const res = await doe.requestPermission();
+        if (res !== 'granted') granted = false;
+      }
+      const next: MotionStatus = granted ? 'enabled' : 'denied';
+      setStatus(next);
+      if (granted) {
+        engineRef.current?.recenter();
+        vibrate([15, 25, 20]);
+      }
+      return next;
+    } catch {
+      setStatus('denied');
+      return 'denied';
     }
   }, []);
 
   useEffect(() => {
     if (!options.enabled || status !== 'enabled') return;
 
+    const engine = engineRef.current!;
+    engine.setSensitivity(sensitivity);
+    let lastTiltEmit = 0;
+    let lastUiUpdate = 0;
+
+    const getScreenAngle = (): number => {
+      try {
+        return window.screen?.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0;
+      } catch {
+        return 0;
+      }
+    };
+
     const handleMotion = (ev: DeviceMotionEvent) => {
-      const acc = ev.acceleration ?? ev.accelerationIncludingGravity;
-      if (!acc) return;
-      const ax = acc.x ?? 0;
-      const ay = acc.y ?? 0;
-      const az = acc.z ?? 0;
-      const mag = Math.hypot(ax, ay, az);
-      const threshold = ev.acceleration ? 13 : 21;
-      const now = Date.now();
-      if (mag > threshold && now - lastSwingRef.current > 360) {
-        lastSwingRef.current = now;
-        const power = Math.min(1, Math.max(0.45, (mag - threshold) / 18 + 0.55));
-        const tiltX = Math.max(-1, Math.min(1, ax / 12));
-        vibrate(25);
-        onSwingRef.current?.(power, tiltX);
+      const acc = ev.acceleration;
+      const ag = ev.accelerationIncludingGravity;
+      const rot = ev.rotationRate;
+      if (!acc && !ag && !rot) return;
+      if (!sensorAlive) setSensorAlive(true);
+
+      const swing = engine.processMotion(
+        {
+          timestampMs: performance.now(),
+          ax: acc?.x,
+          ay: acc?.y,
+          az: acc?.z,
+          agx: ag?.x,
+          agy: ag?.y,
+          agz: ag?.z,
+          rotAlpha: rot?.alpha,
+          rotBeta: rot?.beta,
+          rotGamma: rot?.gamma,
+        },
+        profileRef.current
+      );
+
+      const now = performance.now();
+      if (now - lastUiUpdate > 65) {
+        lastUiUpdate = now;
+        setLiveIntensity(Number(engine.liveIntensity.toFixed(2)));
+      }
+
+      if (swing) {
+        setLastSwing(swing);
+        vibrate(swing.power > 0.8 ? [18, 18, 36] : 24);
+        onSwingRef.current?.(swing);
       }
     };
 
     const handleOrientation = (ev: DeviceOrientationEvent) => {
-      if (!onTiltRef.current || ev.gamma === null) return;
-      const now = Date.now();
-      if (now - lastTiltRef.current < 75) return;
-      lastTiltRef.current = now;
-      const steer = Math.max(-1, Math.min(1, ev.gamma / 32));
-      if (Math.abs(steer) > 0.12) {
-        onTiltRef.current(steer);
+      if (ev.beta === null && ev.gamma === null) return;
+      if (!sensorAlive) setSensorAlive(true);
+
+      const tilt = engine.processOrientation({
+        alpha: ev.alpha,
+        beta: ev.beta,
+        gamma: ev.gamma,
+        screenAngle: getScreenAngle(),
+      });
+
+      const now = performance.now();
+      if (now - lastTiltEmit >= 48) {
+        lastTiltEmit = now;
+        setLiveTilt(tilt);
+        onTiltRef.current?.(tilt);
       }
     };
 
@@ -104,7 +228,17 @@ export function useMotionController(options: {
       window.removeEventListener('devicemotion', handleMotion);
       window.removeEventListener('deviceorientation', handleOrientation);
     };
-  }, [options.enabled, status]);
+  }, [options.enabled, status, sensitivity, sensorAlive]);
 
-  return { status, requestPermission };
+  return {
+    status,
+    sensorAlive,
+    sensitivity,
+    setSensitivity,
+    liveTilt,
+    liveIntensity,
+    lastSwing,
+    recenter,
+    requestPermission,
+  };
 }

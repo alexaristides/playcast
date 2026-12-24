@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GAME_MAP } from '@shared/games';
 import type { GameSnapshot, PlayerInputPacket, PlayerProfile } from '@shared/types';
+import type { SwingProfile } from '../motionEngine';
 import { useMotionController, vibrate } from '../useMotion';
 import { VirtualJoystick } from './VirtualJoystick';
 
@@ -9,6 +10,16 @@ interface GameControllerPadProps {
   snapshot: GameSnapshot;
   sendInput: (packet: PlayerInputPacket) => void;
 }
+
+const LAYOUT_TO_PROFILE: Partial<Record<string, SwingProfile>> = {
+  bowling: 'bowling',
+  tennis: 'tennis',
+  golf: 'golf',
+  swing: 'bat',
+  fishing: 'fishing',
+  reflex: 'reflex',
+  tug: 'tug',
+};
 
 export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, snapshot, sendInput }) => {
   const def = GAME_MAP[snapshot.gameId];
@@ -22,6 +33,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const [tennisDir, setTennisDir] = useState(0);
 
   const [archeryAim, setArcheryAim] = useState({ x: 0, y: 0 });
+  const [archeryGyroOn, setArcheryGyroOn] = useState(false);
   const archeryPointerRef = useRef<number | null>(null);
   const [drawingBow, setDrawingBow] = useState(false);
   const [bowTension, setBowTension] = useState(0);
@@ -31,6 +43,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const golfDirRef = useRef(1);
 
   const [steerVal, setSteerVal] = useState(0);
+  const touchSteeringRef = useRef(false);
   const [rhythmFlash, setRhythmFlash] = useState<number | null>(null);
   const [memFlash, setMemFlash] = useState<number | null>(null);
 
@@ -58,16 +71,27 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     return () => clearInterval(id);
   }, [layout, drawingBow]);
 
-  // Wire motion sensor swings & steering tilt for supported games!
+  const wantsMotion = def.supportsMotion || layout === 'archery' || layout === 'chimney';
+  const motionProfile: SwingProfile = LAYOUT_TO_PROFILE[layout] ?? 'generic';
+
+  // Wire Wii MotionPlus fused swings & calibrated gyro steering/aim!
   const motion = useMotionController({
-    enabled: def.supportsMotion && snapshot.phase === 'playing',
-    onSwing: (power, tiltX) => {
+    enabled: wantsMotion && snapshot.phase === 'playing',
+    profile: motionProfile,
+    onSwing: (res) => {
       if (layout === 'bowling') {
-        sendInput({ type: 'throw', power, angle: tiltX * 0.3, spin: bowlSpin });
+        const effectiveSpin = Math.abs(res.spin) > 0.18 ? res.spin : bowlSpin;
+        sendInput({
+          type: 'throw',
+          power: res.power,
+          angle: Math.max(-0.45, Math.min(0.45, res.direction * 0.42)),
+          spin: effectiveSpin,
+        });
       } else if (layout === 'tennis') {
-        sendInput({ type: 'swing', dir: tennisDir || tiltX });
+        const dir = Math.abs(res.direction) > 0.2 ? res.direction : tennisDir;
+        sendInput({ type: 'swing', dir, lob: res.isLob });
       } else if (layout === 'golf') {
-        sendInput({ type: 'shoot', angle: golfAngle, power });
+        sendInput({ type: 'shoot', angle: golfAngle, power: res.power });
       } else if (layout === 'swing') {
         sendInput({ type: 'swing' });
       } else if (layout === 'tug') {
@@ -79,13 +103,28 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
       }
     },
     onTilt:
-      layout === 'steer'
-        ? (s) => {
-            setSteerVal(s);
-            sendInput({ type: 'steer', x: s });
+      layout === 'steer' || layout === 'chimney'
+        ? (tilt) => {
+            if (touchSteeringRef.current) return;
+            setSteerVal(tilt.steerX);
+            sendInput({ type: 'steer', x: tilt.steerX });
+          }
+        : layout === 'archery' && archeryGyroOn
+        ? (tilt) => {
+            const nx = Math.max(-0.92, Math.min(0.92, tilt.steerX * 0.92));
+            const ny = Math.max(-0.82, Math.min(0.82, tilt.aimY * 0.82));
+            setArcheryAim({ x: nx, y: ny });
+            sendInput({ type: 'aim', x: nx, y: ny, drawing: drawingBow, tension: bowTension });
           }
         : undefined,
   });
+
+  // Auto-recenter gyro cleanly whenever a game transitions into active play
+  useEffect(() => {
+    if (snapshot.phase === 'playing' && wantsMotion) {
+      motion.recenter();
+    }
+  }, [snapshot.phase, snapshot.gameId]);
 
   if (snapshot.phase === 'intro') {
     return (
@@ -309,8 +348,22 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold">
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold gap-2">
           <span>ROUND {String(snapshot.state.round ?? 1)}/3 · {'🏹'.repeat(Math.max(0, arrowsLeft)) || 'Done'}</span>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !archeryGyroOn;
+              setArcheryGyroOn(next);
+              if (next) motion.recenter();
+              vibrate(12);
+            }}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border ${
+              archeryGyroOn ? 'bg-amber-400 text-slate-950 border-white' : 'bg-white/10 border-white/20'
+            }`}
+          >
+            {archeryGyroOn ? '🎯 Gyro Aim ON' : '📱 Gyro Aim'}
+          </button>
           <span className="text-sky-300">
             WIND {wind.x >= 0 ? '→' : '←'} {Math.round(Math.abs(wind.x) * 100)}
           </span>
@@ -715,23 +768,38 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     const mePilot = pilots.find((p) => p.playerId === player.id);
     const turboEnergy = Number(meRacer?.turboEnergy ?? 0);
 
-    const setSteer = (v: number) => {
+    const setSteer = (v: number, fromTouch = true) => {
+      touchSteeringRef.current = fromTouch && v !== 0;
       setSteerVal(v);
       sendInput({ type: 'steer', x: v });
     };
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold">
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold gap-2">
           {isSleigh ? (
             <>
-              <span>🛷 Progress: {Number(meRacer?.pct ?? 0)}%</span>
-              <span className="text-amber-300">⚡ Turbo: {turboEnergy}%</span>
+              <span>🛷 {Number(meRacer?.pct ?? 0)}%</span>
+              <button
+                type="button"
+                onClick={motion.recenter}
+                className="px-2.5 py-1 rounded-lg bg-sky-500/25 border border-sky-300/40 text-[11px] font-extrabold"
+              >
+                🎯 Zero Tilt
+              </button>
+              <span className="text-amber-300">⚡ Turbo {turboEnergy}%</span>
             </>
           ) : (
             <>
-              <span>🎅 Rooftop Express</span>
-              <span className="text-amber-300">🎁 Delivered: {Number(mePilot?.deliveries ?? 0)}</span>
+              <span>🎅 Rooftop</span>
+              <button
+                type="button"
+                onClick={motion.recenter}
+                className="px-2.5 py-1 rounded-lg bg-sky-500/25 border border-sky-300/40 text-[11px] font-extrabold"
+              >
+                🎯 Zero Tilt
+              </button>
+              <span className="text-amber-300">🎁 {Number(mePilot?.deliveries ?? 0)}</span>
             </>
           )}
         </div>

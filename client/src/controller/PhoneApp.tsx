@@ -10,10 +10,11 @@ import type {
   PlayerProfile,
   RoomSnapshot,
 } from '@shared/types';
-import { Crown, Dice5, Gamepad2, Sparkles, Trophy, Wifi, WifiOff } from 'lucide-react';
+import { Crown, Dice5, Gamepad2, Smartphone, Sparkles, Trophy, Wifi, WifiOff } from 'lucide-react';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { getSocket } from '../lib/socket';
 import { GameControllerPad } from './controls/GameControllerPad';
+import { MotionCalibrationSheet } from './MotionCalibrationSheet';
 import { useMotionController, useWakeLock, vibrate } from './useMotion';
 
 interface PhoneAppProps {
@@ -42,6 +43,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [joinError, setJoinError] = useState('');
   const [joining, setJoining] = useState(false);
   const [vipPanel, setVipPanel] = useState<'toys' | 'remote'>('toys');
+  const [showMotionLab, setShowMotionLab] = useState(false);
   const [scorePop, setScorePop] = useState<string>('');
   const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
   const prevScoreRef = React.useRef<number>(0);
@@ -50,6 +52,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
   const boardMotion = useMotionController({
     enabled: Boolean(room?.phase === 'board' && room.board?.activeRollerId === joinedPlayer?.id),
+    profile: 'dice',
     onSwing: () => {
       getSocket().emit('board:roll');
     },
@@ -379,12 +382,27 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               {scorePop}
             </span>
           )}
+          <button
+            type="button"
+            data-testid="motion-lab-btn"
+            onClick={() => {
+              vibrate(12);
+              setShowMotionLab(true);
+            }}
+            className="px-2.5 py-1 rounded-xl bg-sky-500/25 border border-sky-300/40 text-[11px] font-extrabold flex items-center gap-1"
+            title="Calibrate Motion & Gyro"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-sky-300" />
+            <span>Gyro</span>
+          </button>
           <div className="px-3 py-1 rounded-xl bg-black/35 font-display font-black text-sm text-amber-300">
             {myScore} pts
           </div>
           {connected ? <Wifi className="w-4 h-4 text-emerald-400" /> : <WifiOff className="w-4 h-4 text-rose-400" />}
         </div>
       </div>
+
+      <MotionCalibrationSheet open={showMotionLab} onClose={() => setShowMotionLab(false)} />
 
       {joinError && (
         <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold text-center">{joinError}</div>

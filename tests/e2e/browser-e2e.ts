@@ -247,6 +247,16 @@ async function run() {
     await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '01-tv-lobby-8players.png') });
     await phonePages[0].screenshot({ path: path.join(ARTIFACT_DIR, '02-phone-lobby.png') });
 
+    // Check Motion & Gyro Calibration Drawer on Phone 1!
+    await phonePages[0].getByTestId('motion-lab-btn').click();
+    await phonePages[0].getByText('Motion & Gyro Calibration').waitFor({ state: 'visible', timeout: 5000 });
+    await phonePages[0].getByTestId('recenter-gyro-btn').click();
+    await phonePages[0].getByRole('button', { name: 'Pro Crisp' }).click();
+    await phonePages[0].getByRole('button', { name: 'Standard' }).click();
+    await phonePages[0].screenshot({ path: path.join(ARTIFACT_DIR, 'phone-motion-calibration.png') });
+    await phonePages[0].getByRole('button', { name: 'Done' }).click();
+    console.log('📱 Phone Motion & Gyro Calibration Lab verified!');
+
     // Check VIP TV Remote tab on Phone 1
     await phonePages[0].getByRole('button', { name: 'VIP TV Remote' }).click();
     await phonePages[0].waitForTimeout(150);
