@@ -11,6 +11,34 @@ export type MotionStatus = 'unsupported' | 'needs_https' | 'prompt' | 'enabled' 
 
 const SENS_KEY = 'playcast_motion_sensitivity';
 
+export async function requestMotionPermissionsFromGesture(): Promise<MotionStatus> {
+  if (typeof window === 'undefined') return 'unsupported';
+  const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  if (!window.isSecureContext && !isLocal) return 'needs_https';
+
+  const dme = (typeof DeviceMotionEvent !== 'undefined'
+    ? DeviceMotionEvent
+    : undefined) as unknown as { requestPermission?: () => Promise<string> } | undefined;
+  const doe = (typeof DeviceOrientationEvent !== 'undefined'
+    ? DeviceOrientationEvent
+    : undefined) as unknown as { requestPermission?: () => Promise<string> } | undefined;
+
+  try {
+    let granted = true;
+    if (typeof dme?.requestPermission === 'function') {
+      const r1 = await dme.requestPermission();
+      if (r1 !== 'granted') granted = false;
+    }
+    if (typeof doe?.requestPermission === 'function') {
+      const r2 = await doe.requestPermission();
+      if (r2 !== 'granted') granted = false;
+    }
+    return granted ? 'enabled' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
 export function vibrate(pattern: number | number[] = 18): void {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {

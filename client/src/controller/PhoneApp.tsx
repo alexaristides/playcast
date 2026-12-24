@@ -15,7 +15,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar';
 import { getSocket } from '../lib/socket';
 import { GameControllerPad } from './controls/GameControllerPad';
 import { MotionCalibrationSheet } from './MotionCalibrationSheet';
-import { useMotionController, useWakeLock, vibrate } from './useMotion';
+import { requestMotionPermissionsFromGesture, useMotionController, useWakeLock, vibrate } from './useMotion';
 
 interface PhoneAppProps {
   initialRoomCode?: string;
@@ -61,9 +61,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   useEffect(() => {
     const socket = getSocket();
 
-    const onConnect = () => {
-      setConnected(true);
-      // Auto-rejoin if we have a saved session for this room
+    const tryAutoRejoin = () => {
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
         const targetCode = (initialRoomCode || saved.code || '').toUpperCase();
@@ -71,7 +69,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           socket.emit(
             'player:join',
             { code: targetCode, token: saved.token, name: saved.name },
-            (resp: { ok?: boolean; player?: PlayerProfile; token?: string; room?: RoomSnapshot }) => {
+            (rawResp: unknown) => {
+              const resp = rawResp as { ok?: boolean; player?: PlayerProfile; token?: string; room?: RoomSnapshot };
               if (resp?.ok && resp.player && resp.room) {
                 setJoinedPlayer(resp.player);
                 setRoom(resp.room);
@@ -85,9 +84,14 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       }
     };
 
+    const onConnect = () => {
+      setConnected(true);
+    };
+
     const onDisconnect = () => setConnected(false);
 
-    const onRoomState = (snap: RoomSnapshot) => {
+    const onRoomState = (raw: unknown) => {
+      const snap = raw as RoomSnapshot;
       setRoom(snap);
       if (snap.phase !== 'playing' && snap.phase !== 'game_intro') {
         setGameSnap(null);
@@ -98,8 +102,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       });
     };
 
-    const onGameState = (snap: GameSnapshot) => {
-      setGameSnap(snap);
+    const onGameState = (raw: unknown) => {
+      setGameSnap(raw as GameSnapshot);
     };
 
     socket.on('connect', onConnect);
@@ -107,7 +111,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     socket.on('room:state', onRoomState);
     socket.on('game:state', onGameState);
 
-    if (socket.connected) onConnect();
+    tryAutoRejoin();
 
     return () => {
       socket.off('connect', onConnect);
@@ -127,6 +131,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     setJoining(true);
     setJoinError('');
     vibrate(20);
+    // Automatically request iOS Motion & Gyro permissions right inside the Join tap gesture!
+    void requestMotionPermissionsFromGesture();
 
     getSocket().emit(
       'player:join',
@@ -612,13 +618,13 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 vibrate([25, 25, 35]);
                 getSocket().emit('board:roll');
               }}
-              className="tactile-btn flex-1 rounded-[2rem] bg-gradient-to-br from-amber-300 via-amber-500 to-rose-500 text-slate-950 border-4 border-white font-display font-black text-4xl shadow-2xl flex flex-col items-center justify-center gap-3 animate-pulse"
+              className="tactile-btn flex-1 rounded-[2rem] bg-gradient-to-br from-amber-300 via-amber-500 to-rose-500 text-slate-950 border-4 border-white font-display font-black text-3xl shadow-2xl flex flex-col items-center justify-center gap-3 animate-pulse p-5 text-center"
             >
               <span className="text-7xl">🎲</span>
-              <span>TAP TO ROLL!</span>
-              {boardMotion.status === 'enabled' && (
-                <span className="text-xs font-extrabold">Or shake your phone!</span>
-              )}
+              <span>SHAKE PHONE TO ROLL!</span>
+              <span className="text-xs font-extrabold opacity-85">
+                {boardMotion.status === 'enabled' ? '📱 Shake like dice (or tap)' : 'Tap to roll the 3D die'}
+              </span>
             </button>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 opacity-85">

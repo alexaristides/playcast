@@ -97,17 +97,20 @@ export const TvApp: React.FC = () => {
       );
     };
 
-    const onRoomState = (snap: RoomSnapshot) => {
-      setRoom(snap);
-      audioEngine.setMuted(snap.muted);
+    const onRoomState = (snap: unknown) => {
+      const s = snap as RoomSnapshot;
+      setRoom(s);
+      audioEngine.setMuted(s.muted);
     };
 
-    const onGameState = (snap: GameSnapshot) => {
-      setGameSnap(snap);
-      audioEngine.playCue(snap.soundCue);
+    const onGameState = (snap: unknown) => {
+      const s = snap as GameSnapshot;
+      setGameSnap(s);
+      audioEngine.playCue(s.soundCue);
     };
 
-    const onReaction = (ev: LobbyReactionEvent) => {
+    const onReaction = (raw: unknown) => {
+      const ev = raw as LobbyReactionEvent;
       setReactions((prev) => [...prev.slice(-18), ev]);
       audioEngine.playSfx(ev.kind === 'bell' ? 'bell' : 'pop');
       setTimeout(() => {
@@ -115,18 +118,26 @@ export const TvApp: React.FC = () => {
       }, 1800);
     };
 
-    socket.on('connect', createOrAttach);
+    const onReconnect = () => {
+      const savedCode = sessionStorage.getItem('playcast_tv_room') || undefined;
+      if (savedCode) {
+        socket.emit('host:create_room', { preferredCode: savedCode, originUrl: window.location.origin });
+      }
+    };
+
     socket.on('room:state', onRoomState);
     socket.on('game:state', onGameState);
     socket.on('lobby:reaction', onReaction);
+    socket.on('connect', onReconnect);
 
-    if (socket.connected) createOrAttach();
+    // Immediately create or re-attach room on TV mount!
+    createOrAttach();
 
     const unlockAudio = () => audioEngine.unlock();
     window.addEventListener('pointerdown', unlockAudio, { once: true });
 
     return () => {
-      socket.off('connect', createOrAttach);
+      socket.off('connect', onReconnect);
       socket.off('room:state', onRoomState);
       socket.off('game:state', onGameState);
       socket.off('lobby:reaction', onReaction);

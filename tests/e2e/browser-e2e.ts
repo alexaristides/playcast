@@ -33,6 +33,43 @@ async function dragElement(page: Page, testId: string, dx: number, dy: number) {
   await page.mouse.up();
 }
 
+async function fireSyntheticMotionSwing(
+  page: Page,
+  opts: { ax?: number; ay?: number; az?: number; rotAlpha?: number; rotBeta?: number; rotGamma?: number } = {}
+) {
+  await page.evaluate(async (o) => {
+    for (let f = 0; f < 9; f++) {
+      const env = Math.sin(((f + 1) / 9) * Math.PI);
+      const ev = new Event('devicemotion') as unknown as Record<string, unknown>;
+      ev.acceleration = {
+        x: (o.ax ?? 2) * env,
+        y: (o.ay ?? 20) * env,
+        z: (o.az ?? 8) * env,
+      };
+      ev.rotationRate = {
+        alpha: (o.rotAlpha ?? -220) * env,
+        beta: (o.rotBeta ?? 280) * env,
+        gamma: (o.rotGamma ?? 140) * env,
+      };
+      window.dispatchEvent(ev as unknown as Event);
+      await new Promise((r) => setTimeout(r, 18));
+    }
+  }, opts);
+}
+
+async function fireSyntheticTilt(page: Page, gamma: number, beta = 45) {
+  await page.evaluate(
+    ({ g, b }) => {
+      const ev = new Event('deviceorientation') as unknown as Record<string, unknown>;
+      ev.alpha = 0;
+      ev.beta = b;
+      ev.gamma = g;
+      window.dispatchEvent(ev as unknown as Event);
+    },
+    { g: gamma, b: beta }
+  );
+}
+
 async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
   const p0 = phones[0];
   const p1 = phones[1];
@@ -40,26 +77,24 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
 
   switch (gameId) {
     case 'bowling': {
-      await p0.getByTestId('bowling-aim-slider').fill('0.2');
-      await p0.getByTestId('bowling-spin-left').click();
-      await p0.getByTestId('bowling-spin-right').click();
-      await p0.getByTestId('bowling-spin-straight').click();
+      // Test Motion-First Wii Bowling Grip + real tilt aim + motion swing!
+      await p0.getByTestId('bowling-motion-grip').waitFor({ state: 'visible', timeout: 5000 });
+      await fireSyntheticTilt(p0, 14);
       for (const p of phones.slice(0, 4)) {
-        await dragElement(p, 'bowling-swipe-pad', 0, -110);
+        await fireSyntheticMotionSwing(p, { ax: 1, ay: 22, az: 10, rotBeta: 300, rotGamma: 160 });
       }
       break;
     }
     case 'tennis': {
-      await p0.getByTestId('tennis-dir-left').click();
-      await p0.getByTestId('tennis-dir-right').click();
-      await p0.getByTestId('tennis-dir-center').click();
-      await p0.getByTestId('tennis-lob-btn').click();
-      for (const p of phones.slice(0, 4)) {
-        await p.getByTestId('primary-action-btn').click();
-      }
+      // Pure Motion-First Wii Tennis Racket — forehand, backhand, upward lob!
+      await p0.getByTestId('tennis-motion-racket').waitFor({ state: 'visible', timeout: 5000 });
+      await fireSyntheticMotionSwing(p0, { ax: 16, ay: 3, rotAlpha: -280, rotBeta: 30 });
+      await fireSyntheticMotionSwing(p1, { ax: -16, ay: 3, rotAlpha: 280, rotBeta: 30 });
+      await fireSyntheticMotionSwing(p2, { ax: 1, ay: 19, rotAlpha: 15, rotBeta: 260 });
       break;
     }
     case 'archery': {
+      await fireSyntheticTilt(p0, 12, 40);
       await dragElement(p0, 'archery-aim-pad', 24, -18);
       await p0.getByTestId('primary-action-btn').click();
       await dragElement(p1, 'archery-aim-pad', -16, 12);
@@ -67,15 +102,23 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
       break;
     }
     case 'golf': {
-      await p0.getByTestId('golf-aim-slider').fill('0.12');
-      await p0.getByTestId('primary-action-btn').click();
-      await p1.getByTestId('golf-aim-slider').fill('-0.08');
-      await p1.getByTestId('primary-action-btn').click();
+      // Pure Motion-First Wii Golf Club — tilt to aim + real pendulum swing!
+      await p0.getByTestId('golf-motion-club').waitFor({ state: 'visible', timeout: 5000 });
+      await fireSyntheticTilt(p0, 8);
+      await fireSyntheticMotionSwing(p0, { ax: 2, ay: 18, az: 6, rotBeta: 240 });
+      await fireSyntheticMotionSwing(p1, { ax: -2, ay: 16, az: 5, rotBeta: 210 });
       break;
     }
     case 'homerun':
     case 'tugofwar':
-    case 'reflex':
+    case 'reflex': {
+      // Pure Motion-First Bat / Tug / Quick Draw!
+      await p0.getByTestId('motion-hero-surface').waitFor({ state: 'visible', timeout: 5000 });
+      for (const p of phones.slice(0, 4)) {
+        await fireSyntheticMotionSwing(p, { ax: 18, ay: 14, rotAlpha: -290, rotBeta: 240 });
+      }
+      break;
+    }
     case 'giftstack': {
       for (const p of phones.slice(0, 4)) {
         await p.getByTestId('primary-action-btn').click();
@@ -96,11 +139,11 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
       break;
     }
     case 'fishing': {
+      // Pure Motion-First Wii Fishing Rod — flick forward to cast!
+      await p0.getByTestId('fishing-motion-rod').waitFor({ state: 'visible', timeout: 5000 });
       for (const p of phones.slice(0, 4)) {
-        await p.getByTestId('primary-action-btn').click(); // Cast!
+        await fireSyntheticMotionSwing(p, { ax: 1, ay: 18, rotBeta: 260 });
       }
-      await p0.waitForTimeout(300);
-      await p0.getByTestId('primary-action-btn').click();
       break;
     }
     case 'rhythm': {
@@ -111,7 +154,6 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
       break;
     }
     case 'memory': {
-      // Wait briefly to verify all 4 bell pads exist; click if repeat phase starts
       for (let i = 0; i < 4; i++) {
         await p0.getByTestId(`memory-pad-${i}`).waitFor({ state: 'visible', timeout: 5000 });
       }
@@ -131,11 +173,13 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
     }
     case 'sleigh':
     case 'chimney': {
-      await p0.getByTestId('steer-left-btn').click();
-      await p0.getByTestId('steer-right-btn').click();
-      await p0.getByTestId('primary-action-btn').click();
-      await p1.getByTestId('steer-left-btn').click();
-      await p1.getByTestId('primary-action-btn').click();
+      // Pure Motion-First Mario Kart Wii Steering Wheel — tilt left/right + flick for turbo/drop!
+      await p0.getByTestId('wii-wheel-surface').waitFor({ state: 'visible', timeout: 5000 });
+      await fireSyntheticTilt(p0, -24);
+      await fireSyntheticTilt(p0, 24);
+      await fireSyntheticMotionSwing(p0, { ay: 18, rotBeta: 240 });
+      await fireSyntheticTilt(p1, -18);
+      await fireSyntheticMotionSwing(p1, { ay: 18, rotBeta: 240 });
       break;
     }
     case 'cookie': {
@@ -175,7 +219,12 @@ async function run() {
   const attachErrorListeners = (label: string, page: Page) => {
     page.on('pageerror', (err) => errors.push(`[${label} pageerror] ${err.message}`));
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(`[${label} console.error] ${msg.text()}`);
+      if (msg.type() === 'error') {
+        const txt = msg.text();
+        // Ignore transient offline external Google Fonts warning in headless runs
+        if (txt.includes('ERR_SOCKET_NOT_CONNECTED')) return;
+        errors.push(`[${label} console.error] ${txt}`);
+      }
     });
   };
 

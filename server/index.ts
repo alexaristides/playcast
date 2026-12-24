@@ -6,8 +6,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Server as SocketIOServer } from 'socket.io';
+import { WebSocketServer, type WebSocket as WsSocket } from 'ws';
 import type { GameId, LobbyReactionEvent, PartyTheme, PlayerInputPacket } from '../shared/types.js';
 import { GAMES } from '../shared/games.js';
+import { handleClientEvent } from './engine/ProtocolHandler.js';
 import { RoomManager } from './engine/RoomManager.js';
 import { generateQrDataUrl, generateQrTerminal, getNetworkInfo } from './network.js';
 
@@ -37,23 +39,97 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
     pingTimeout: 20000,
   });
 
+  const wsRooms = new Map<string, Set<WsSocket>>();
+  const wsSocketMeta = new Map<WsSocket, { id: string; room: string }>();
+  let wsSeq = 0;
+
+  const broadcastWs = (code: string, event: string, payload: unknown) => {
+    const set = wsRooms.get(code.toUpperCase());
+    if (!set) return;
+    const frame = JSON.stringify({ e: event, p: payload });
+    for (const sock of set) {
+      if (sock.readyState === sock.OPEN) {
+        sock.send(frame);
+      }
+    }
+  };
+
   const roomManager = new RoomManager(
     netInfo.joinBaseUrl,
     {
       onRoomState: (code, snapshot) => {
         io.to(code).emit('room:state', snapshot);
+        broadcastWs(code, 'room:state', snapshot);
       },
       onGameState: (code, snapshot) => {
         io.to(code).emit('game:state', snapshot);
+        broadcastWs(code, 'game:state', snapshot);
       },
       onLobbyReaction: (code, reaction) => {
         io.to(code).emit('lobby:reaction', reaction);
+        broadcastWs(code, 'lobby:reaction', reaction);
       },
     },
     options.introDuration !== undefined || options.gameDuration !== undefined
       ? { introDuration: options.introDuration, gameDuration: options.gameDuration }
       : undefined
   );
+
+  // Native WebSocket endpoint `/ws?room=CODE` (mirrors Cloudflare Durable Objects identically!)
+  const wss = new WebSocketServer({ noServer: true });
+  httpServer.on('upgrade', (req, socket, head) => {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    if (reqUrl.pathname !== '/ws') return;
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws, req) => {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const roomHint = (reqUrl.searchParams.get('room') || '').trim().toUpperCase();
+    wsSeq += 1;
+    const socketId = `ws_${wsSeq}`;
+    wsSocketMeta.set(ws, { id: socketId, room: roomHint });
+    if (roomHint) {
+      let set = wsRooms.get(roomHint);
+      if (!set) {
+        set = new Set();
+        wsRooms.set(roomHint, set);
+      }
+      set.add(ws);
+    }
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString()) as { e?: string; p?: unknown; id?: number };
+        if (typeof msg.e !== 'string') return;
+        handleClientEvent(roomManager, socketId, msg.e, msg.p, {
+          sendToClient: (evName, payload) => {
+            if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ e: evName, p: payload }));
+          },
+          ack: (response) => {
+            if (typeof msg.id === 'number' && ws.readyState === ws.OPEN) {
+              ws.send(JSON.stringify({ ack: msg.id, p: response }));
+            }
+          },
+        });
+      } catch {
+        // ignore malformed frames
+      }
+    });
+
+    ws.on('close', () => {
+      const meta = wsSocketMeta.get(ws);
+      wsSocketMeta.delete(ws);
+      if (meta?.room) {
+        const set = wsRooms.get(meta.room);
+        set?.delete(ws);
+        if (set && set.size === 0) wsRooms.delete(meta.room);
+      }
+      roomManager.handleDisconnect(socketId);
+    });
+  });
 
   // API Endpoints
   app.get('/api/health', (_req, res) => {
@@ -355,6 +431,7 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
 
   const stop = async () => {
     roomManager.shutdown();
+    wss.close();
     await new Promise<void>((resolve) => io.close(() => resolve()));
     if (httpServer.listening) {
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));

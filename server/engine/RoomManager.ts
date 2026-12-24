@@ -1,5 +1,10 @@
-import crypto from 'node:crypto';
 import { AVATAR_OPTIONS, BOT_NAMES, HAT_OPTIONS, PLAYER_COLORS } from '../../shared/avatars.js';
+
+function randomHex(byteCount: number): string {
+  const arr = new Uint8Array(byteCount);
+  globalThis.crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 import { GAME_MAP } from '../../shared/games.js';
 import type {
   GameId,
@@ -150,8 +155,8 @@ class PartyRoom {
       HAT_OPTIONS.find((h) => h.id === params.hatId) ??
       HAT_OPTIONS[this.players.length % HAT_OPTIONS.length];
 
-    const id = `p_${crypto.randomBytes(4).toString('hex')}`;
-    const token = crypto.randomBytes(12).toString('hex');
+    const id = `p_${randomHex(4)}`;
+    const token = randomHex(12);
     const fallbackName = `Player ${this.players.length + 1}`;
     const cleanName = sanitizeName(params.name, fallbackName);
 
@@ -221,7 +226,7 @@ class PartyRoom {
     const hat = HAT_OPTIONS[this.players.length % HAT_OPTIONS.length];
 
     this.players.push({
-      id: `bot_${crypto.randomBytes(3).toString('hex')}`,
+      id: `bot_${randomHex(3)}`,
       socketId: null,
       token: '',
       name: `${botName} 🤖`,
@@ -307,7 +312,7 @@ class PartyRoom {
     const validKinds: LobbyReactionEvent['kind'][] = ['snowball', 'confetti', 'cheer', 'bell', 'star'];
     const safeKind = validKinds.includes(kind) ? kind : 'confetti';
     this.callbacks.onLobbyReaction(this.code, {
-      id: crypto.randomBytes(4).toString('hex'),
+      id: randomHex(4),
       playerId: p.id,
       playerName: p.name,
       color: p.color,
@@ -685,7 +690,7 @@ export class RoomManager {
       }
       if (!this.rooms.has(code)) return code;
     }
-    return crypto.randomBytes(2).toString('hex').toUpperCase();
+    return randomHex(2).toUpperCase();
   }
 
   private pruneIdleRooms(): void {
