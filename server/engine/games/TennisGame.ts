@@ -4,14 +4,18 @@ import { BaseGame, clamp, pickRandom, randRange, safeNumber } from '../BaseGame.
 interface CourtPlayer {
   playerId: string;
   side: 0 | 1; // 0 = near (bottom), 1 = far (top)
-  x: number; // 0.15..0.85
-  y: number; // 0.80 or 0.20
+  homeX: number;
+  x: number; // 0.12..0.88 dynamic court position!
+  y: number; // 0.82 or 0.18
   swingAnim: number;
+  lastStroke: 'forehand' | 'backhand' | 'lob';
   smashes: number;
   returns: number;
   lastCallout: string;
   calloutTimer: number;
 }
+
+type ShotType = 'flat' | 'smash' | 'topspin' | 'slice' | 'lob';
 
 export class TennisGame extends BaseGame {
   private courtPlayers: Record<string, CourtPlayer> = {};
@@ -26,17 +30,21 @@ export class TennisGame extends BaseGame {
     startY: 0.8,
     targetX: 0.5,
     targetY: 0.2,
-    progress: 0, // 0..1 flight
+    progress: 0, // 0..1.15 flight
     flightDuration: 1.35,
     targetPlayerId: '',
     lastHitterId: '',
     isSmash: false,
+    isLob: false,
+    spin: 0, // -1 slice .. +1 topspin
+    shotType: 'flat' as ShotType,
+    speedMph: 76,
     rally: 0,
     servePause: 0.6,
   };
 
   protected onInit(): void {
-    this.hudMessage = 'Watch your glowing ring — SWING when the ball arrives!';
+    this.hudMessage = 'Swing EARLY = Cross-Court · CENTER = Smash · LATE = Down the Line!';
     const s0: string[] = [];
     const s1: string[] = [];
 
@@ -48,14 +56,16 @@ export class TennisGame extends BaseGame {
 
     const placeSide = (ids: string[], side: 0 | 1) => {
       ids.forEach((pid, i) => {
-        const x = ids.length === 1 ? 0.5 : 0.2 + (i / (ids.length - 1)) * 0.6;
-        const y = side === 0 ? 0.82 - (i % 2) * 0.06 : 0.18 + (i % 2) * 0.06;
+        const homeX = ids.length === 1 ? 0.5 : 0.22 + (i / (ids.length - 1)) * 0.56;
+        const y = side === 0 ? 0.82 - (i % 2) * 0.05 : 0.18 + (i % 2) * 0.05;
         this.courtPlayers[pid] = {
           playerId: pid,
           side,
-          x,
+          homeX,
+          x: homeX,
           y,
           swingAnim: 0,
+          lastStroke: 'forehand',
           smashes: 0,
           returns: 0,
           lastCallout: '',
@@ -76,19 +86,26 @@ export class TennisGame extends BaseGame {
     const sp = this.courtPlayers[server];
     const rp = this.courtPlayers[receiver];
 
+    // Gentle centered serve so every rally opens cleanly
+    const serveTargetX = clamp(rp.homeX + randRange(-0.12, 0.12), 0.22, 0.78);
+
     this.ball = {
       x: sp.x,
       y: sp.y,
       z: 0.15,
       startX: sp.x,
       startY: sp.y,
-      targetX: rp.x,
+      targetX: serveTargetX,
       targetY: rp.y,
       progress: 0,
-      flightDuration: 1.45,
+      flightDuration: 1.42,
       targetPlayerId: receiver,
       lastHitterId: server,
       isSmash: false,
+      isLob: false,
+      spin: 0,
+      shotType: 'flat',
+      speedMph: 72,
       rally: 1,
       servePause: 0.45,
     };
@@ -98,7 +115,8 @@ export class TennisGame extends BaseGame {
   private updateStatuses(): void {
     for (const p of this.players) {
       if (p.id === this.ball.targetPlayerId) {
-        this.playerStatus[p.id] = 'BALL COMING! GET READY!';
+        const zone = this.ball.targetX < 0.38 ? 'LEFT' : this.ball.targetX > 0.62 ? 'RIGHT' : 'CENTER';
+        this.playerStatus[p.id] = `INCOMING ${zone}! SWING!`;
       } else {
         this.playerStatus[p.id] = `Team ${this.courtPlayers[p.id].side === 0 ? 'A' : 'B'} · Rally ${this.ball.rally}`;
       }
@@ -109,81 +127,151 @@ export class TennisGame extends BaseGame {
     const cp = this.courtPlayers[playerId];
     if (!cp) return;
     if (packet.type !== 'swing' && packet.type !== 'action') return;
-    if (cp.swingAnim > 0.18) return; // debounce rapid double-fire
+    if (cp.swingAnim > 0.16) return;
 
-    cp.swingAnim = 0.38;
+    const rawDir = clamp(safeNumber(packet.dir, 0), -1, 1);
+    const rawPower = clamp(safeNumber(packet.power, 0.74), 0.35, 1.0);
+    const rawSpin = clamp(safeNumber(packet.spin, 0), -1, 1);
+    const lob = Boolean(packet.lob);
+    const stroke: 'forehand' | 'backhand' | 'lob' =
+      lob || packet.stroke === 'lob'
+        ? 'lob'
+        : packet.stroke === 'backhand'
+        ? 'backhand'
+        : packet.stroke === 'forehand'
+        ? 'forehand'
+        : rawDir < -0.15
+        ? 'backhand'
+        : 'forehand';
+
+    cp.swingAnim = 0.36;
+    cp.lastStroke = stroke;
     this.emitSound('whoosh');
 
-    // Only the targeted player (or teammate if right near ball) can return
     if (this.ball.servePause > 0) return;
     if (this.ball.targetPlayerId !== playerId) return;
 
-    const timingErr = Math.abs(this.ball.progress - 0.88);
-    if (timingErr > 0.42) {
-      cp.lastCallout = 'TOO EARLY!';
-      cp.calloutTimer = 0.8;
+    // Wii Sports Tennis timing window (0.44..1.14) — early pulls cross, center smashes, late pushes line!
+    const timingDelta = this.ball.progress - 0.86; // negative = early, 0 = sweet spot, positive = late
+    const timingErr = Math.abs(timingDelta);
+
+    // If defender was forced way out of position by a sharp corner winner, require slightly tighter reach!
+    const reachGap = Math.abs(cp.x - this.ball.targetX);
+    const maxWindow = reachGap > 0.2 ? 0.36 : 0.44;
+
+    if (timingErr > maxWindow) {
+      cp.lastCallout = timingDelta < 0 ? 'TOO EARLY!' : 'TOO LATE!';
+      cp.calloutTimer = 0.75;
       this.emitSound('wrong');
       return;
     }
 
-    const dir = clamp(safeNumber(packet.dir, 0), -1, 1);
-    const lob = Boolean(packet.lob);
-    const isPerfect = timingErr <= 0.14;
-    const isGood = timingErr <= 0.27;
+    const isPerfect = timingErr <= 0.12 && rawPower >= 0.68 && !lob;
+    const isGood = timingErr <= 0.25;
 
-    const points = isPerfect ? 35 + this.ball.rally * 3 : isGood ? 22 + this.ball.rally * 2 : 12;
-    this.addScore(playerId, points);
-    cp.returns += 1;
+    // AUTHENTIC WII SPORTS COURT PLACEMENT:
+    // Blend physical gyro swing direction (rawDir) + Wii swing timing offset!
+    // Early swing bends left on forehand / right on backhand; late swing pushes opposite corner!
+    const timingAim = clamp(timingDelta * (stroke === 'backhand' ? -1.45 : 1.45), -0.65, 0.65);
+    const combinedAim = clamp(rawDir * 0.78 + timingAim * 0.48, -1, 1);
+    const targetX = clamp(0.5 + combinedAim * 0.38, 0.13, 0.87);
 
-    if (isPerfect) {
-      cp.smashes += 1;
-      cp.lastCallout = 'GOLD SMASH! 🔥';
-      this.emitSound('smash');
-    } else if (isGood) {
-      cp.lastCallout = 'NICE SHOT! 🎾';
-      this.emitSound('hit');
-    } else {
-      cp.lastCallout = 'SAVED!';
-      this.emitSound('hit');
-    }
-    cp.calloutTimer = 1.0;
+    // Determine shot type from physical wrist spin, lob lift, and smash power!
+    const shotType: ShotType = lob
+      ? 'lob'
+      : isPerfect
+      ? 'smash'
+      : rawSpin >= 0.28
+      ? 'topspin'
+      : rawSpin <= -0.28
+      ? 'slice'
+      : 'flat';
 
-    // Choose opponent on opposite side based on player aim dir (-1 left, 0 center, +1 right)
+    // Select closest opponent on the opposite side to sprint for the ball!
     const oppSide: 0 | 1 = cp.side === 0 ? 1 : 0;
     const opps = this.sideLists[oppSide];
-    const desiredX = clamp(0.5 + dir * 0.35, 0.15, 0.85);
     let bestOpp = opps[0];
     let bestDist = 999;
     for (const oid of opps) {
-      const d = Math.abs(this.courtPlayers[oid].x - desiredX);
+      const d = Math.abs(this.courtPlayers[oid].x - targetX);
       if (d < bestDist) {
         bestDist = d;
         bestOpp = oid;
       }
     }
     const targetP = this.courtPlayers[bestOpp];
-    const speedFactor = isPerfect ? 0.78 : lob ? 1.25 : 0.96;
-    const nextDur = clamp(1.38 * speedFactor - this.ball.rally * 0.025, 0.78, 1.55);
+
+    // Corner-angle bonus when you pull the opponent across the court!
+    const cornerBonus = bestDist > 0.24 ? 15 : 0;
+    const points =
+      (isPerfect ? 35 + this.ball.rally * 3 : isGood ? 22 + this.ball.rally * 2 : 12) + cornerBonus;
+    this.addScore(playerId, points);
+    cp.returns += 1;
+
+    // Speed & flight duration faithfully reflect swing velocity & shot type!
+    const speedMph = Math.round(
+      lob
+        ? 54 + rawPower * 22
+        : isPerfect
+        ? 98 + rawPower * 20
+        : shotType === 'slice'
+        ? 62 + rawPower * 26
+        : 68 + rawPower * 36
+    );
+    const baseFlight = lob
+      ? 1.52
+      : shotType === 'slice'
+      ? 1.28
+      : isPerfect
+      ? 0.86
+      : 1.32 - rawPower * 0.34;
+    const nextDur = clamp(baseFlight - this.ball.rally * 0.018, 0.74, 1.58);
+
+    const placeWord = targetX < 0.36 ? 'LEFT' : targetX > 0.64 ? 'RIGHT' : 'CENTER';
+    if (isPerfect) {
+      cp.smashes += 1;
+      cp.lastCallout = `SMASH ${placeWord}! ${speedMph}MPH`;
+      this.emitSound('smash');
+    } else if (lob) {
+      cp.lastCallout = `HIGH LOB ${placeWord}!`;
+      this.emitSound('hit', 1.18);
+    } else if (shotType === 'topspin') {
+      cp.lastCallout = `TOPSPIN ${placeWord}!`;
+      this.emitSound('hit', 1.1);
+    } else if (shotType === 'slice') {
+      cp.lastCallout = `SLICE ${placeWord}!`;
+      this.emitSound('hit', 0.92);
+    } else {
+      cp.lastCallout = `${stroke.toUpperCase()} ${placeWord}!`;
+      this.emitSound('hit');
+    }
+    cp.calloutTimer = 1.05;
 
     this.ball = {
       x: cp.x,
       y: cp.y,
-      z: 0.12,
+      z: 0.14,
       startX: cp.x,
       startY: cp.y,
-      targetX: targetP.x,
+      targetX,
       targetY: targetP.y,
       progress: 0,
       flightDuration: nextDur,
       targetPlayerId: bestOpp,
       lastHitterId: playerId,
       isSmash: isPerfect,
+      isLob: lob,
+      spin: rawSpin,
+      shotType,
+      speedMph,
       rally: this.ball.rally + 1,
       servePause: 0,
     };
+
+    const hitterName = this.playerMap.get(playerId)?.name ?? 'Player';
     this.hudMessage = isPerfect
-      ? `🔥 ${this.playerMap.get(playerId)?.name} unleashes a SMASH! (Rally ${this.ball.rally})`
-      : `Rally ${this.ball.rally}! Watch the target ring!`;
+      ? `${hitterName} CRUSHES a ${speedMph} MPH ${placeWord} SMASH! (Rally ${this.ball.rally})`
+      : `${hitterName} hits ${shotType.toUpperCase()} ${placeWord} · ${speedMph} MPH!`;
     this.updateStatuses();
   }
 
@@ -194,6 +282,20 @@ export class TennisGame extends BaseGame {
         cp.calloutTimer = Math.max(0, cp.calloutTimer - dt);
         if (cp.calloutTimer === 0) cp.lastCallout = '';
       }
+
+      // Authentic Wii Tennis automatic athletic court footwork!
+      // Targeted defender sprints toward ball.targetX; teammates recover smoothly to homeX!
+      const goalX =
+        this.ball.servePause <= 0 && cp.playerId === this.ball.targetPlayerId ? this.ball.targetX : cp.homeX;
+      const dx = goalX - cp.x;
+      const moveSpeed = cp.playerId === this.ball.targetPlayerId ? 0.58 : 0.28;
+      const maxStep = moveSpeed * dt;
+      if (Math.abs(dx) <= maxStep) {
+        cp.x = goalX;
+      } else {
+        cp.x += Math.sign(dx) * maxStep;
+      }
+      cp.x = clamp(cp.x, 0.12, 0.88);
     }
 
     if (this.ball.servePause > 0) {
@@ -203,24 +305,30 @@ export class TennisGame extends BaseGame {
 
     this.ball.progress += dt / this.ball.flightDuration;
     const t = clamp(this.ball.progress, 0, 1.15);
-    this.ball.x = this.ball.startX + (this.ball.targetX - this.ball.startX) * Math.min(1.12, t);
+    const linX = this.ball.startX + (this.ball.targetX - this.ball.startX) * Math.min(1.12, t);
+    // Lateral slice/topspin mid-air bend curve!
+    const curveOffset = Math.sin(Math.min(1, t) * Math.PI) * this.ball.spin * 0.085;
+    this.ball.x = clamp(linX + curveOffset, 0.08, 0.92);
     this.ball.y = this.ball.startY + (this.ball.targetY - this.ball.startY) * Math.min(1.12, t);
-    // Double bounce parabolic height
-    this.ball.z = t < 0.75 ? Math.sin((t / 0.75) * Math.PI) * (this.ball.isSmash ? 0.25 : 0.42) : Math.sin(((t - 0.75) / 0.35) * Math.PI) * 0.16;
+
+    // Distinct vertical arc per shot type (High Lob vs Low Blazing Smash vs Topspin Dip)
+    const peakZ = this.ball.isLob ? 0.72 : this.ball.isSmash ? 0.22 : this.ball.shotType === 'topspin' ? 0.34 : 0.42;
+    this.ball.z =
+      t < 0.74
+        ? Math.sin((t / 0.74) * Math.PI) * peakZ
+        : Math.sin(((t - 0.74) / 0.36) * Math.PI) * (this.ball.shotType === 'topspin' ? 0.22 : 0.15);
 
     if (this.ball.progress >= 1.12) {
-      // Missed return -> point for last hitter & their team!
       const hitter = this.courtPlayers[this.ball.lastHitterId];
       const missed = this.courtPlayers[this.ball.targetPlayerId];
       if (hitter) {
         this.teamScores[hitter.side] += 1;
         this.addScore(hitter.playerId, 30);
-        // Team cohesion bonus
         for (const tid of this.sideLists[hitter.side]) {
           if (tid !== hitter.playerId) this.addScore(tid, 10);
         }
-        hitter.lastCallout = 'ACE POINT! +30';
-        hitter.calloutTimer = 1.1;
+        hitter.lastCallout = 'WINNER! +30';
+        hitter.calloutTimer = 1.15;
       }
       if (missed) {
         missed.lastCallout = 'MISSED!';
@@ -235,12 +343,15 @@ export class TennisGame extends BaseGame {
   protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
     if (this.ball.servePause > 0) return;
     if (this.ball.targetPlayerId !== botId) return;
-    // Bot reacts inside the sweet spot with human-like slight variance
-    if (this.ball.progress >= 0.78 && this.ball.progress <= 0.96 && Math.random() < 0.42) {
+    if (this.ball.progress >= 0.76 && this.ball.progress <= 0.96 && Math.random() < 0.42) {
+      const aimDir = randRange(-0.92, 0.92);
       this.handleInput(botId, {
         type: 'swing',
-        dir: randRange(-0.9, 0.9),
-        lob: Math.random() < 0.15,
+        dir: aimDir,
+        power: randRange(0.55, 0.95),
+        spin: randRange(-0.6, 0.6),
+        stroke: aimDir < 0 ? 'backhand' : 'forehand',
+        lob: Math.random() < 0.14,
       });
     }
   }
@@ -258,12 +369,20 @@ export class TennisGame extends BaseGame {
         x: Number(this.ball.x.toFixed(3)),
         y: Number(this.ball.y.toFixed(3)),
         z: Number(Math.max(0, this.ball.z).toFixed(3)),
+        startX: Number(this.ball.startX.toFixed(3)),
+        startY: Number(this.ball.startY.toFixed(3)),
+        targetX: Number(this.ball.targetX.toFixed(3)),
+        targetY: Number(this.ball.targetY.toFixed(3)),
         progress: Number(this.ball.progress.toFixed(3)),
         targetPlayerId: this.ball.targetPlayerId,
         isSmash: this.ball.isSmash,
+        isLob: this.ball.isLob,
+        spin: Number(this.ball.spin.toFixed(2)),
+        shotType: this.ball.shotType,
+        speedMph: this.ball.speedMph,
         rally: this.ball.rally,
-        inWindow: this.ball.servePause <= 0 && this.ball.progress >= 0.48 && this.ball.progress <= 1.1,
-        sweetSpot: this.ball.servePause <= 0 && this.ball.progress >= 0.74 && this.ball.progress <= 1.02,
+        inWindow: this.ball.servePause <= 0 && this.ball.progress >= 0.44 && this.ball.progress <= 1.1,
+        sweetSpot: this.ball.servePause <= 0 && this.ball.progress >= 0.74 && this.ball.progress <= 0.98,
       },
       players: this.players.map((p) => {
         const cp = this.courtPlayers[p.id];
@@ -276,6 +395,7 @@ export class TennisGame extends BaseGame {
           x: Number(cp.x.toFixed(3)),
           y: Number(cp.y.toFixed(3)),
           swingAnim: Number(cp.swingAnim.toFixed(2)),
+          lastStroke: cp.lastStroke,
           lastCallout: cp.lastCallout,
           isTarget: this.ball.targetPlayerId === p.id,
         };

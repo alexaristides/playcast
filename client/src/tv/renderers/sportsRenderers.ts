@@ -370,14 +370,39 @@ export function renderTennis(
     x: number;
     y: number;
     z: number;
+    startX?: number;
+    startY?: number;
+    targetX?: number;
+    targetY?: number;
     targetPlayerId: string;
     isSmash: boolean;
+    isLob?: boolean;
+    shotType?: string;
+    speedMph?: number;
     rally: number;
     inWindow: boolean;
     sweetSpot?: boolean;
   };
   const players = (state.players as Array<Record<string, unknown>>) || [];
-  drawCalloutPill(ctx, w * 0.9, h * 0.22, `RALLY ${ball?.rally ?? 1}`, ball?.isSmash ? '#F97316' : '#FACC15', '#0F172A');
+  drawCalloutPill(ctx, w * 0.9, h * 0.2, `RALLY ${ball?.rally ?? 1}`, ball?.isSmash ? '#F97316' : '#FACC15', '#0F172A');
+  if (ball?.speedMph) {
+    const shotCol =
+      ball.shotType === 'smash'
+        ? '#F97316'
+        : ball.shotType === 'slice'
+        ? '#38BDF8'
+        : ball.shotType === 'lob'
+        ? '#A855F7'
+        : '#10B981';
+    drawCalloutPill(
+      ctx,
+      w * 0.9,
+      h * 0.29,
+      `${ball.speedMph} MPH · ${(ball.shotType || 'flat').toUpperCase()}`,
+      '#0F172A',
+      shotCol
+    );
+  }
 
   const mapCourt = (nx: number, ny: number) => {
     const py = topY + ny * (botY - topY);
@@ -386,6 +411,20 @@ export function renderTennis(
     const right = w - padX - shrink;
     return { px: left + nx * (right - left), py };
   };
+
+  // Glowing Landing Target Spot on court so players see EXACTLY where angled shots are flying!
+  if (ball && typeof ball.targetX === 'number' && typeof ball.targetY === 'number') {
+    const lp = mapCourt(ball.targetX, ball.targetY);
+    const pulse = 1 + Math.sin(time * 12) * 0.14;
+    ctx.save();
+    ctx.strokeStyle = ball.isSmash ? '#FACC15' : ball.shotType === 'slice' ? '#38BDF8' : '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.ellipse(lp.px, lp.py + 8, 26 * pulse, 13 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   for (const pl of players) {
     const { px, py } = mapCourt(Number(pl.x), Number(pl.y));
@@ -403,18 +442,24 @@ export function renderTennis(
       ctx.restore();
     }
 
-    // Racket + sweeping motion swoosh arc
+    // Racket switches cleanly between RIGHT (Forehand) & LEFT (Backhand)!
     const swing = Number(pl.swingAnim || 0);
+    const isBackhand = String(pl.lastStroke || 'forehand') === 'backhand';
+    const sideSign = isBackhand ? -1 : 1;
     ctx.save();
-    ctx.translate(px + 24, py);
+    ctx.translate(px + sideSign * 24, py);
     if (swing > 0) {
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = ball?.isSmash ? 'rgba(250, 204, 21, 0.9)' : 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 6.5;
       ctx.beginPath();
-      ctx.arc(-8, 0, 34, -Math.PI * 0.85, Math.PI * 0.25);
+      if (isBackhand) {
+        ctx.arc(8, 0, 34, Math.PI * 0.75, Math.PI * 1.85);
+      } else {
+        ctx.arc(-8, 0, 34, -Math.PI * 0.85, Math.PI * 0.25);
+      }
       ctx.stroke();
     }
-    ctx.rotate(swing > 0 ? -1.45 : 0.35);
+    ctx.rotate(swing > 0 ? -1.45 * sideSign : 0.35 * sideSign);
     ctx.strokeStyle = '#F8FAFC';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -436,29 +481,58 @@ export function renderTennis(
     });
   }
 
-  // Ball shadow & blazing smash aura
+  // Color-Coded Shot Flight Ribbon Trail + Ball Shadow + Smash/Spin Aura
   if (ball) {
     const { px, py } = mapCourt(ball.x, ball.y);
+    const lift = ball.z * 165;
+
+    if (typeof ball.startX === 'number' && typeof ball.startY === 'number') {
+      const sp = mapCourt(ball.startX, ball.startY);
+      const trailCol =
+        ball.shotType === 'smash'
+          ? 'rgba(250,204,21,0.55)'
+          : ball.shotType === 'topspin'
+          ? 'rgba(249,115,22,0.45)'
+          : ball.shotType === 'slice'
+          ? 'rgba(56,189,248,0.52)'
+          : ball.shotType === 'lob'
+          ? 'rgba(192,132,252,0.5)'
+          : 'rgba(190,242,100,0.38)';
+      ctx.save();
+      ctx.strokeStyle = trailCol;
+      ctx.lineWidth = ball.isSmash ? 9 : 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sp.px, sp.py - 12);
+      ctx.quadraticCurveTo((sp.px + px) / 2, (sp.py + py) / 2 - lift * 0.9, px, py - lift);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath();
-    ctx.ellipse(px, py + 12, 13, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py + 12, Math.max(6, 13 - ball.z * 6), Math.max(3, 6 - ball.z * 2), 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const lift = ball.z * 165;
-    if (ball.isSmash) {
+    if (ball.isSmash || ball.shotType === 'slice' || ball.shotType === 'topspin') {
+      const auraCol =
+        ball.isSmash
+          ? ['rgba(253,224,71,0.9)', 'rgba(249,115,22,0)']
+          : ball.shotType === 'slice'
+          ? ['rgba(56,189,248,0.85)', 'rgba(56,189,248,0)']
+          : ['rgba(251,146,60,0.85)', 'rgba(251,146,60,0)'];
       const aura = ctx.createRadialGradient(px, py - lift, 4, px, py - lift, 30);
-      aura.addColorStop(0, 'rgba(253, 224, 71, 0.9)');
-      aura.addColorStop(0.5, 'rgba(249, 115, 22, 0.5)');
-      aura.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      aura.addColorStop(0, auraCol[0]);
+      aura.addColorStop(1, auraCol[1]);
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(px, py - lift, 30, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.fillStyle = ball.isSmash ? '#FDE047' : '#BEF264';
+    ctx.fillStyle = ball.isSmash ? '#FDE047' : ball.shotType === 'slice' ? '#7DD3FC' : '#BEF264';
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(px, py - lift, 11 + ball.z * 6, 0, Math.PI * 2);
     ctx.fill();

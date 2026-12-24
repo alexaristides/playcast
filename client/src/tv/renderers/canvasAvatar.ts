@@ -287,7 +287,7 @@ export function drawExpressiveCanvasAvatar(
   }
 
   // Crisp frosted glass nameplate underneath
-  ctx.font = '800 12.5px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '700 13px "Fredoka", "Nunito", system-ui, sans-serif';
   const label = name.slice(0, 11);
   const pw = ctx.measureText(label).width + 16;
   ctx.fillStyle = 'rgba(9, 16, 30, 0.88)';
@@ -304,7 +304,7 @@ export function drawExpressiveCanvasAvatar(
 
   // Floating sculpted callout pill above hat
   if (options?.badge) {
-    ctx.font = '900 12.5px "Outfit", system-ui, sans-serif';
+    ctx.font = '700 13px "Fredoka", "Nunito", system-ui, sans-serif';
     const bw = ctx.measureText(options.badge).width + 18;
     const by = y - radius - 34;
     ctx.save();

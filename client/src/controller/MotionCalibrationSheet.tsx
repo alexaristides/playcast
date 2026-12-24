@@ -87,9 +87,15 @@ export const MotionCalibrationSheet: React.FC<MotionCalibrationSheetProps> = ({ 
             />
           </div>
 
-          <div className="w-full flex items-center justify-between text-[11px] font-bold opacity-80">
+          <div className="w-full flex items-center justify-between text-[11px] font-bold opacity-85">
             <span>Roll: {motion.liveTilt.rawRollDeg}°</span>
+            <span>Yaw: {motion.liveTilt.yawDeg}°</span>
             <span>Pitch: {motion.liveTilt.rawPitchDeg}°</span>
+          </div>
+
+          <div className="w-full px-2.5 py-1.5 rounded-xl bg-white/6 border border-white/10 text-[10px] opacity-80 leading-snug text-center">
+            iPhone tip: PLAYCAST auto-clears typing history on join. If iOS ever shows &ldquo;Undo Typing&rdquo;, toggle off{' '}
+            <strong>Settings → Accessibility → Touch → Shake to Undo</strong>.
           </div>
 
           {/* Live Swing Velocity Meter */}

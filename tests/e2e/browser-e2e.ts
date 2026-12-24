@@ -70,6 +70,21 @@ async function fireSyntheticTilt(page: Page, gamma: number, beta = 45) {
   );
 }
 
+async function holdGripAndSwing(
+  page: Page,
+  testId: string,
+  opts: { ax?: number; ay?: number; az?: number; rotAlpha?: number; rotBeta?: number; rotGamma?: number } = {}
+) {
+  const loc = page.getByTestId(testId);
+  await loc.waitFor({ state: 'visible', timeout: 5000 });
+  const box = await loc.boundingBox();
+  if (!box) throw new Error(`No boundingBox for ${testId}`);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await fireSyntheticMotionSwing(page, opts);
+  await page.mouse.up();
+}
+
 async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
   const p0 = phones[0];
   const p1 = phones[1];
@@ -77,11 +92,11 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
 
   switch (gameId) {
     case 'bowling': {
-      // Test Motion-First Wii Bowling Grip + real tilt aim + motion swing!
+      // Test Motion-First Wii Bowling B-Trigger Grip: tilt to aim, HOLD grip, swing forward & release!
       await p0.getByTestId('bowling-motion-grip').waitFor({ state: 'visible', timeout: 5000 });
       await fireSyntheticTilt(p0, 14);
       for (const p of phones.slice(0, 4)) {
-        await fireSyntheticMotionSwing(p, { ax: 1, ay: 22, az: 10, rotBeta: 300, rotGamma: 160 });
+        await holdGripAndSwing(p, 'bowling-motion-grip', { ax: 1, ay: 22, az: 10, rotBeta: 300, rotGamma: 160 });
       }
       break;
     }
@@ -102,11 +117,11 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
       break;
     }
     case 'golf': {
-      // Pure Motion-First Wii Golf Club — tilt to aim + real pendulum swing!
+      // Pure Motion-First Wii Golf Club — tilt to aim, HOLD club & swing!
       await p0.getByTestId('golf-motion-club').waitFor({ state: 'visible', timeout: 5000 });
       await fireSyntheticTilt(p0, 8);
-      await fireSyntheticMotionSwing(p0, { ax: 2, ay: 18, az: 6, rotBeta: 240 });
-      await fireSyntheticMotionSwing(p1, { ax: -2, ay: 16, az: 5, rotBeta: 210 });
+      await holdGripAndSwing(p0, 'golf-motion-club', { ax: 2, ay: 18, az: 6, rotBeta: 240 });
+      await holdGripAndSwing(p1, 'golf-motion-club', { ax: -2, ay: 16, az: 5, rotBeta: 210 });
       break;
     }
     case 'homerun':
@@ -248,12 +263,18 @@ async function run() {
       return Boolean(img && img.complete && img.naturalWidth > 100);
     });
 
-    // Test TV Setup Modal opens & closes cleanly
+    // Test Any-Screen Setup Modal opens & closes cleanly
     await tvPage.getByTestId('tv-guide-btn').click();
-    await tvPage.getByText('Living Room TV & Phone Setup').waitFor({ state: 'visible' });
+    await tvPage.getByText('Any Screen & Phone Setup').waitFor({ state: 'visible' });
     await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '00-tv-setup-guide.png') });
     await tvPage.getByText('Got It!').click();
-    console.log('📺 TV Setup Guide modal verified!');
+    // Capture empty-lobby & half-screen (960x900) laptop/iPad view!
+    await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '00b-lobby-empty-welcome.png') });
+    await tvPage.setViewportSize({ width: 960, height: 900 });
+    await tvPage.waitForTimeout(150);
+    await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '00c-lobby-halfscreen-960.png') });
+    await tvPage.setViewportSize({ width: 1440, height: 900 });
+    console.log('📺 Any-Screen Setup Guide & responsive lobby views verified!');
 
     // 2. Connect 8 REAL mobile browser phone controllers!
     const familyNames = ['Mom', 'Dad', 'Leo', 'Maya', 'Grandpa', 'Chloe', 'Sam', 'Zoe'];
@@ -314,8 +335,8 @@ async function run() {
     await phonePages[0].getByRole('button', { name: 'Done' }).click();
     console.log('📱 Phone Motion & Gyro Calibration Lab verified!');
 
-    // Check VIP TV Remote tab on Phone 1
-    await phonePages[0].getByRole('button', { name: 'VIP TV Remote' }).click();
+    // Check VIP Remote tab on Phone 1
+    await phonePages[0].getByRole('button', { name: 'VIP Remote' }).click();
     await phonePages[0].waitForTimeout(150);
     await phonePages[0].screenshot({ path: path.join(ARTIFACT_DIR, '02b-phone-vip-remote.png') });
 

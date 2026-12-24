@@ -39,20 +39,30 @@ async function fireQuickMotion(page: Page) {
   });
 }
 
+async function holdAndQuickMotion(page: Page, testId: string) {
+  const loc = page.getByTestId(testId);
+  await loc.waitFor({ state: 'visible', timeout: 5000 });
+  const box = await loc.boundingBox();
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+  }
+  await fireQuickMotion(page);
+  if (box) await page.mouse.up();
+}
+
 async function exerciseForCount(gameId: GameId, phones: Page[]) {
   const active = phones.slice(0, Math.min(phones.length, 3));
   switch (gameId) {
     case 'bowling':
-      await phones[0].getByTestId('bowling-motion-grip').waitFor({ state: 'visible', timeout: 5000 });
-      await Promise.all(active.map((p) => fireQuickMotion(p)));
+      await Promise.all(active.map((p) => holdAndQuickMotion(p, 'bowling-motion-grip')));
       break;
     case 'tennis':
       await phones[0].getByTestId('tennis-motion-racket').waitFor({ state: 'visible', timeout: 5000 });
       await Promise.all(active.map((p) => fireQuickMotion(p)));
       break;
     case 'golf':
-      await phones[0].getByTestId('golf-motion-club').waitFor({ state: 'visible', timeout: 5000 });
-      await Promise.all(active.map((p) => fireQuickMotion(p)));
+      await Promise.all(active.map((p) => holdAndQuickMotion(p, 'golf-motion-club')));
       break;
     case 'homerun':
     case 'tugofwar':

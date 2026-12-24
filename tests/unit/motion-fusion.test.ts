@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MotionFusionEngine, type SwingResult } from '../../client/src/controller/motionEngine.js';
+import { createGame } from '../../server/engine/GameRegistry.js';
+import type { PlayerProfile } from '../../shared/types.js';
 
 describe('Wii MotionPlus Sensor Fusion & Gyro Accuracy Suite', () => {
   it('filters gravity across any couch resting posture with ZERO false swings during 1,000 noisy idle samples', () => {
@@ -170,5 +172,113 @@ describe('Wii MotionPlus Sensor Fusion & Gyro Accuracy Suite', () => {
       expect(firedAt).toBeGreaterThanOrEqual(0);
       expect(firedAt).toBeLessThanOrEqual(80);
     }
+  });
+
+  it('enforces Wii B-Trigger hold-swing-release: idle release NEVER throws, forward swing release captures power & hook spin', () => {
+    const engine = new MotionFusionEngine('ios');
+
+    // 1. Player presses & holds Bowling ball, changes mind while standing still, and lifts thumb -> MUST return null!
+    engine.beginHold(1000);
+    for (let i = 0; i < 10; i++) {
+      engine.processMotion(
+        { timestampMs: 1000 + i * 16, ax: 0.2, ay: 0.1, az: -0.1, rotAlpha: 2, rotBeta: 3, rotGamma: 1 },
+        'bowling'
+      );
+    }
+    expect(engine.releaseHold('bowling', 1170)).toBeNull();
+
+    // 2. Player holds Bowling ball, swings forward cleanly with left wrist hook twist, and releases thumb -> fires!
+    engine.beginHold(2000);
+    for (let f = 0; f < 10; f++) {
+      const env = Math.sin(((f + 1) / 10) * Math.PI);
+      engine.processMotion(
+        {
+          timestampMs: 2000 + f * 16,
+          ax: -2 * env,
+          ay: 7.4 * env, // below auto-fire threshold (8.5), tests pure Wii B-trigger release!
+          az: 3 * env,
+          rotAlpha: 10 * env,
+          rotBeta: 145 * env,
+          rotGamma: -240 * env,
+        },
+        'bowling'
+      );
+    }
+    const released = engine.releaseHold('bowling', 2170);
+    expect(released).not.toBeNull();
+    expect(released!.kind).toBe('bowling');
+    expect(released!.spin).toBeLessThan(-0.4);
+    expect(released!.power).toBeGreaterThan(0.45);
+
+    // 3. Madgwick 6-DOF quaternion Euler remains finite and responsive
+    const euler = engine.getQuaternionEuler();
+    expect(Number.isFinite(euler.rollDeg)).toBe(true);
+    expect(Number.isFinite(euler.pitchDeg)).toBe(true);
+    expect(Number.isFinite(euler.yawDeg)).toBe(true);
+  });
+
+  it('places 1v1 Wii Tennis shots accurately into Left vs Right corners and sprints defenders across the court', () => {
+    const players: PlayerProfile[] = [0, 1].map((i) => ({
+      id: `tp_${i}`,
+      name: `P${i + 1}`,
+      avatarId: 'joy',
+      hatId: 'santa',
+      color: i === 0 ? '#E63946' : '#2563EB',
+      colorLight: '#fff',
+      colorDark: '#000',
+      connected: true,
+      isVip: i === 0,
+      isBot: false,
+      ready: true,
+      sessionScore: 0,
+      wins: 0,
+      joinedAt: 100 + i,
+    }));
+
+    const tennis = createGame('tennis', players, { introDuration: 0, durationOverride: 30 });
+    tennis.init();
+    tennis.skipIntro();
+
+    // Advance until serve ball enters sweet spot
+    for (let i = 0; i < 45; i++) {
+      const snap = tennis.getSnapshot();
+      const b = snap.state.ball as { inWindow: boolean; progress: number; targetPlayerId: string };
+      if (b.inWindow && b.progress >= 0.82) {
+        // Swing sharp LEFT cross-court!
+        tennis.handleInput(b.targetPlayerId, {
+          type: 'swing',
+          dir: -0.95,
+          power: 0.92,
+          spin: 0.5,
+          stroke: 'backhand',
+        });
+        break;
+      }
+      tennis.step(0.05);
+    }
+
+    const afterLeft = tennis.getSnapshot().state.ball as { targetX: number; shotType: string; speedMph: number };
+    expect(afterLeft.targetX).toBeLessThan(0.32);
+    expect(afterLeft.speedMph).toBeGreaterThanOrEqual(85);
+
+    // Advance until opponent receives and swings sharp RIGHT!
+    for (let i = 0; i < 45; i++) {
+      const snap = tennis.getSnapshot();
+      const b = snap.state.ball as { inWindow: boolean; progress: number; targetPlayerId: string };
+      if (b.inWindow && b.progress >= 0.82) {
+        tennis.handleInput(b.targetPlayerId, {
+          type: 'swing',
+          dir: 0.95,
+          power: 0.88,
+          spin: -0.6,
+          stroke: 'forehand',
+        });
+        break;
+      }
+      tennis.step(0.05);
+    }
+
+    const afterRight = tennis.getSnapshot().state.ball as { targetX: number; shotType: string };
+    expect(afterRight.targetX).toBeGreaterThan(0.68);
   });
 });

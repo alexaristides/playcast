@@ -59,7 +59,7 @@ export function drawCalloutPill(
 ): void {
   if (!text) return;
   ctx.save();
-  ctx.font = '800 13.5px "Outfit", system-ui, sans-serif';
+  ctx.font = '700 14px "Fredoka", "Nunito", system-ui, sans-serif';
   const w = ctx.measureText(text).width + 24;
   ctx.shadowColor = 'rgba(0,0,0,0.38)';
   ctx.shadowBlur = 12;

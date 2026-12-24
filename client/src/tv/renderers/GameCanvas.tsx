@@ -253,7 +253,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot, players = [] }
         const rise = (0.95 - pop.life) * 52;
         ctx.save();
         ctx.globalAlpha = Math.min(1, pop.life * 1.6);
-        ctx.font = '900 24px "Outfit", sans-serif';
+        ctx.font = '700 26px "Fredoka", "Nunito", sans-serif';
         ctx.textAlign = 'center';
         ctx.lineWidth = 5;
         ctx.strokeStyle = 'rgba(15,23,42,0.85)';

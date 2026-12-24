@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MotionFusionEngine,
   type CalibratedTilt,
+  type MotionPlatform,
   type MotionSensitivity,
   type SwingProfile,
   type SwingResult,
@@ -13,6 +14,16 @@ const SENS_KEY = 'playcast_motion_sensitivity';
 
 let cachedPermissionStatus: MotionStatus | null = null;
 let inflightPermissionPromise: Promise<MotionStatus> | null = null;
+
+export function detectMobilePlatform(): MotionPlatform {
+  if (typeof navigator === 'undefined') return 'desktop';
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    return 'ios';
+  }
+  if (/Android/i.test(ua)) return 'android';
+  return 'desktop';
+}
 
 export async function requestMotionPermissionsFromGesture(): Promise<MotionStatus> {
   if (cachedPermissionStatus === 'enabled') return 'enabled';
@@ -115,6 +126,7 @@ export function useMotionController(options: {
 }) {
   const [status, setStatus] = useState<MotionStatus>(detectInitialStatus);
   const [sensorAlive, setSensorAlive] = useState(false);
+  const sensorAliveRef = useRef(false);
   const [sensitivity, setSensitivityState] = useState<MotionSensitivity>(() => {
     try {
       const saved = localStorage.getItem(SENS_KEY);
@@ -129,13 +141,14 @@ export function useMotionController(options: {
     aimY: 0,
     rawRollDeg: 0,
     rawPitchDeg: 0,
+    yawDeg: 0,
   });
   const [liveIntensity, setLiveIntensity] = useState(0);
   const [lastSwing, setLastSwing] = useState<SwingResult | null>(null);
 
   const engineRef = useRef<MotionFusionEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new MotionFusionEngine();
+    engineRef.current = new MotionFusionEngine(detectMobilePlatform());
     engineRef.current.setSensitivity(sensitivity);
   }
 
@@ -158,8 +171,28 @@ export function useMotionController(options: {
 
   const recenter = useCallback(() => {
     engineRef.current?.recenter();
-    setLiveTilt({ steerX: 0, aimY: 0, rawRollDeg: 0, rawPitchDeg: 0 });
+    setLiveTilt({ steerX: 0, aimY: 0, rawRollDeg: 0, rawPitchDeg: 0, yawDeg: 0 });
     vibrate([12, 20, 12]);
+  }, []);
+
+  /** Begin Wii B-Trigger hold capture (Bowling / Golf) */
+  const beginHold = useCallback(() => {
+    engineRef.current?.beginHold(performance.now());
+  }, []);
+
+  /** Release Wii B-Trigger hold and fire if player swung forward */
+  const releaseHold = useCallback((): SwingResult | null => {
+    const res = engineRef.current?.releaseHold(profileRef.current, performance.now()) ?? null;
+    if (res) {
+      setLastSwing(res);
+      vibrate(res.power > 0.8 ? [18, 18, 36] : 24);
+      onSwingRef.current?.(res);
+    }
+    return res;
+  }, []);
+
+  const cancelHold = useCallback(() => {
+    engineRef.current?.cancelHold();
   }, []);
 
   const requestPermission = useCallback(async (): Promise<MotionStatus> => {
@@ -193,11 +226,15 @@ export function useMotionController(options: {
       const ag = ev.accelerationIncludingGravity;
       const rot = ev.rotationRate;
       if (!acc && !ag && !rot) return;
-      if (!sensorAlive) setSensorAlive(true);
+      if (!sensorAliveRef.current) {
+        sensorAliveRef.current = true;
+        setSensorAlive(true);
+      }
 
       const swing = engine.processMotion(
         {
           timestampMs: performance.now(),
+          intervalMs: typeof ev.interval === 'number' && ev.interval > 0 ? ev.interval : undefined,
           ax: acc?.x,
           ay: acc?.y,
           az: acc?.z,
@@ -212,7 +249,7 @@ export function useMotionController(options: {
       );
 
       const now = performance.now();
-      if (now - lastUiUpdate > 65) {
+      if (now - lastUiUpdate > 55) {
         lastUiUpdate = now;
         setLiveIntensity(Number(engine.liveIntensity.toFixed(2)));
       }
@@ -226,7 +263,10 @@ export function useMotionController(options: {
 
     const handleOrientation = (ev: DeviceOrientationEvent) => {
       if (ev.beta === null && ev.gamma === null) return;
-      if (!sensorAlive) setSensorAlive(true);
+      if (!sensorAliveRef.current) {
+        sensorAliveRef.current = true;
+        setSensorAlive(true);
+      }
 
       const tilt = engine.processOrientation({
         alpha: ev.alpha,
@@ -236,7 +276,7 @@ export function useMotionController(options: {
       });
 
       const now = performance.now();
-      if (now - lastTiltEmit >= 48) {
+      if (now - lastTiltEmit >= 40) {
         lastTiltEmit = now;
         setLiveTilt(tilt);
         onTiltRef.current?.(tilt);
@@ -249,7 +289,7 @@ export function useMotionController(options: {
       window.removeEventListener('devicemotion', handleMotion);
       window.removeEventListener('deviceorientation', handleOrientation);
     };
-  }, [options.enabled, status, sensitivity, sensorAlive]);
+  }, [options.enabled, status, sensitivity]);
 
   return {
     status,
@@ -260,6 +300,9 @@ export function useMotionController(options: {
     liveIntensity,
     lastSwing,
     recenter,
+    beginHold,
+    releaseHold,
+    cancelHold,
     requestPermission,
   };
 }

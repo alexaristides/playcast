@@ -9,7 +9,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Nunito', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -19,8 +19,13 @@
   h2,
   h3,
   .font-display {
-    font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
-    letter-spacing: -0.02em;
+    font-family: 'Fredoka', 'Nunito', system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  .font-arcade {
+    font-family: 'Titan One', 'Fredoka', system-ui, sans-serif;
+    letter-spacing: 0.02em;
   }
 }
 
@@ -33,56 +38,74 @@
   overscroll-behavior: none;
 }
 
-/* Nintendo × Apple × Google Ambient Living Room Shells */
+/* Chunky Nintendo / Mario Party 3D Text Extrusions */
+.game-logo-text {
+  font-family: 'Titan One', 'Fredoka', sans-serif;
+  background: linear-gradient(180deg, #ffffff 0%, #fef08a 52%, #f59e0b 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 4px 0 #991b1b) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.55));
+}
+
+.game-logo-text-plaza {
+  font-family: 'Titan One', 'Fredoka', sans-serif;
+  background: linear-gradient(180deg, #0ea5e9 0%, #2563eb 65%, #1e40af 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 0 #ffffff) drop-shadow(0 6px 14px rgba(37, 99, 235, 0.35));
+}
+
+.game-stroke-sm {
+  text-shadow: 0 2px 0 rgba(15, 23, 42, 0.72), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.game-stroke-lg {
+  text-shadow:
+    0 3px 0 rgba(15, 23, 42, 0.85),
+    0 6px 0 rgba(15, 23, 42, 0.38),
+    0 12px 28px rgba(0, 0, 0, 0.5);
+}
+
+/* Theme Fallback Shells (underneath full-bleed Pixar/Nintendo World Art) */
 .theme-christmas {
-  background:
-    radial-gradient(ellipse 68% 48% at 18% 8%, rgba(30, 82, 138, 0.72) 0%, transparent 65%),
-    radial-gradient(ellipse 52% 45% at 88% 12%, rgba(190, 24, 93, 0.28) 0%, transparent 60%),
-    radial-gradient(ellipse 55% 42% at 50% 100%, rgba(16, 185, 129, 0.2) 0%, transparent 62%),
-    linear-gradient(165deg, #0e203d 0%, #091529 52%, #050c19 100%);
-  color: #f8fafc;
+  background: radial-gradient(ellipse 75% 55% at 50% 0%, #1c4e80 0%, #0d2244 55%, #071226 100%);
+  color: #ffffff;
 }
 
 .theme-wii {
-  background:
-    radial-gradient(ellipse 70% 50% at 22% 10%, rgba(255, 255, 255, 0.96) 0%, transparent 62%),
-    radial-gradient(ellipse 55% 50% at 85% 90%, rgba(125, 211, 252, 0.55) 0%, transparent 65%),
-    linear-gradient(160deg, #f8fbff 0%, #e4f1ff 50%, #cde4ff 100%);
+  background: radial-gradient(ellipse 80% 55% at 50% 0%, #e0f5ff 0%, #bae6fd 55%, #7dd3fc 100%);
   color: #0f172a;
 }
 
 .theme-neon {
-  background:
-    radial-gradient(ellipse 65% 45% at 20% 10%, rgba(126, 34, 206, 0.52) 0%, transparent 62%),
-    radial-gradient(ellipse 55% 45% at 86% 85%, rgba(14, 165, 233, 0.34) 0%, transparent 60%),
-    linear-gradient(165deg, #1b0c3b 0%, #0d0821 55%, #05030e 100%);
-  color: #f8fafc;
+  background: radial-gradient(ellipse 75% 55% at 50% 0%, #4c1d95 0%, #1e1045 55%, #0b061d 100%);
+  color: #ffffff;
 }
 
-/* Apple visionOS-grade Frosted Glass Surfaces */
+/* Vibrant Translucent Game Stage Panels (Playful thick borders + candy gloss, NOT SaaS gray!) */
 .glass-dark {
-  background: linear-gradient(165deg, rgba(22, 41, 74, 0.78) 0%, rgba(11, 22, 43, 0.84) 100%);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(168deg, rgba(19, 39, 77, 0.76) 0%, rgba(10, 21, 46, 0.84) 100%);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 2.5px solid rgba(255, 255, 255, 0.24);
   box-shadow:
-    0 22px 50px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    0 18px 44px rgba(0, 0, 0, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.28);
 }
 
 .glass-light {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92) 0%, rgba(241, 248, 255, 0.84) 100%);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: linear-gradient(168deg, rgba(255, 255, 255, 0.88) 0%, rgba(235, 247, 255, 0.82) 100%);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 2.5px solid rgba(255, 255, 255, 0.96);
   box-shadow:
-    0 18px 42px rgba(37, 99, 235, 0.13),
-    0 2px 6px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 1);
+    0 16px 38px rgba(14, 116, 144, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -3px 0 rgba(14, 165, 233, 0.14);
 }
 
-/* Sculpted Nintendo 3D Tactile Physics */
+/* Sculpted Nintendo Candy-Coated 3D Arcade Buttons */
 .tactile-btn {
   position: relative;
   transition:
@@ -93,37 +116,38 @@
 }
 
 .tactile-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.07);
+  transform: translateY(-2px);
 }
 
 .tactile-btn:active:not(:disabled) {
-  transform: scale(0.96) translateY(2px);
+  transform: scale(0.96) translateY(3px);
 }
 
 .btn-3d-primary {
-  background: linear-gradient(180deg, #ff5f6d 0%, #e63946 48%, #c81e32 100%);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(180deg, #ff6b7a 0%, #ef233c 48%, #c91832 100%);
+  color: #ffffff;
+  border: 2.5px solid rgba(255, 255, 255, 0.55);
   box-shadow:
     0 6px 0 #881322,
-    0 12px 26px rgba(230, 57, 70, 0.42),
-    inset 0 2px 1px rgba(255, 255, 255, 0.4);
+    0 14px 28px rgba(239, 35, 60, 0.48),
+    inset 0 3px 1px rgba(255, 255, 255, 0.45);
 }
 .btn-3d-primary:active:not(:disabled) {
   box-shadow:
     0 2px 0 #881322,
-    0 4px 12px rgba(230, 57, 70, 0.32),
-    inset 0 2px 1px rgba(255, 255, 255, 0.3);
+    0 4px 12px rgba(239, 35, 60, 0.35);
   transform: translateY(4px) scale(0.985);
 }
 
 .btn-3d-gold {
-  background: linear-gradient(180deg, #fef08a 0%, #facc15 45%, #eab308 100%);
-  color: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 48%, #eab308 100%);
+  color: #1e1b4b;
+  border: 2.5px solid rgba(255, 255, 255, 0.85);
   box-shadow:
     0 5px 0 #a16207,
-    0 10px 24px rgba(245, 158, 11, 0.38),
-    inset 0 2px 1px rgba(255, 255, 255, 0.75);
+    0 12px 24px rgba(245, 158, 11, 0.42),
+    inset 0 3px 1px rgba(255, 255, 255, 0.8);
 }
 .btn-3d-gold:active:not(:disabled) {
   box-shadow:
@@ -133,13 +157,13 @@
 }
 
 .btn-3d-emerald {
-  background: linear-gradient(180deg, #34d399 0%, #10b981 50%, #059669 100%);
+  background: linear-gradient(180deg, #4ade80 0%, #10b981 52%, #059669 100%);
   color: #052e16;
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  border: 2.5px solid rgba(255, 255, 255, 0.65);
   box-shadow:
     0 5px 0 #065f46,
-    0 10px 24px rgba(16, 185, 129, 0.38),
-    inset 0 2px 1px rgba(255, 255, 255, 0.55);
+    0 12px 24px rgba(16, 185, 129, 0.42),
+    inset 0 3px 1px rgba(255, 255, 255, 0.6);
 }
 .btn-3d-emerald:active:not(:disabled) {
   box-shadow: 0 2px 0 #065f46;
@@ -147,51 +171,120 @@
 }
 
 .btn-3d-sky {
-  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 55%, #0369a1 100%);
+  background: linear-gradient(180deg, #38bdf8 0%, #0ea5e9 52%, #0284c7 100%);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 2.5px solid rgba(255, 255, 255, 0.55);
   box-shadow:
-    0 5px 0 #0c4a6e,
-    0 10px 24px rgba(14, 165, 233, 0.38),
-    inset 0 2px 1px rgba(255, 255, 255, 0.42);
+    0 5px 0 #075985,
+    0 12px 24px rgba(14, 165, 233, 0.44),
+    inset 0 3px 1px rgba(255, 255, 255, 0.48);
 }
 .btn-3d-sky:active:not(:disabled) {
-  box-shadow: 0 2px 0 #0c4a6e;
+  box-shadow: 0 2px 0 #075985;
+  transform: translateY(3px) scale(0.985);
+}
+
+.btn-3d-purple {
+  background: linear-gradient(180deg, #c084fc 0%, #9333ea 52%, #7e22ce 100%);
+  color: #ffffff;
+  border: 2.5px solid rgba(255, 255, 255, 0.5);
+  box-shadow:
+    0 5px 0 #581c87,
+    0 12px 24px rgba(147, 51, 234, 0.44),
+    inset 0 3px 1px rgba(255, 255, 255, 0.45);
+}
+.btn-3d-purple:active:not(:disabled) {
+  box-shadow: 0 2px 0 #581c87;
   transform: translateY(3px) scale(0.985);
 }
 
 .btn-3d-white {
   background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
   color: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 2.5px solid #ffffff;
   box-shadow:
-    0 5px 0 #94a3b8,
-    0 10px 22px rgba(15, 23, 42, 0.26),
-    inset 0 2px 0 #ffffff;
+    0 6px 0 #94a3b8,
+    0 12px 24px rgba(15, 23, 42, 0.34),
+    inset 0 3px 0 #ffffff;
 }
 .btn-3d-white:active:not(:disabled) {
   box-shadow: 0 2px 0 #94a3b8;
-  transform: translateY(3px) scale(0.985);
+  transform: translateY(4px) scale(0.985);
 }
 
-/* Luminous QR Bezel */
-.qr-bezel {
-  background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+/* Vivid Game Cartridge Poster Card */
+.cartridge-card {
+  position: relative;
+  border: 2.5px solid rgba(255, 255, 255, 0.42);
   box-shadow:
-    0 0 0 3px rgba(255, 255, 255, 0.25),
-    0 14px 34px rgba(0, 0, 0, 0.36),
-    0 0 28px rgba(250, 204, 21, 0.16);
+    0 6px 0 rgba(15, 23, 42, 0.45),
+    0 12px 24px rgba(0, 0, 0, 0.34),
+    inset 0 3px 0 rgba(255, 255, 255, 0.38);
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, filter 0.16s ease;
+}
+.cartridge-card:hover {
+  transform: translateY(-4px) scale(1.025);
+  filter: brightness(1.07);
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 10px 0 rgba(15, 23, 42, 0.45),
+    0 18px 34px rgba(0, 0, 0, 0.42),
+    inset 0 3px 0 rgba(255, 255, 255, 0.52);
+}
+.cartridge-card:active {
+  transform: translateY(3px) scale(0.98);
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.5);
+}
+
+/* Luminous Arcade QR Bezel */
+.qr-bezel {
+  background: linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
+  border: 3px solid #fef08a;
+  box-shadow:
+    0 6px 0 rgba(161, 98, 7, 0.65),
+    0 14px 32px rgba(0, 0, 0, 0.42),
+    0 0 28px rgba(250, 204, 21, 0.32);
 }
 
 /* Hardware Chassis Surface for Phone Motion Controllers */
 .wii-chassis {
   background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255, 255, 255, 0.13) 0%, transparent 65%),
-    linear-gradient(180deg, #162544 0%, #0b1528 55%, #070e1d 100%);
+    radial-gradient(ellipse 85% 55% at 50% 0%, rgba(56, 189, 248, 0.22) 0%, transparent 65%),
+    linear-gradient(180deg, #18305a 0%, #0e1c38 55%, #081226 100%);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -4px 12px rgba(0, 0, 0, 0.55),
-    0 20px 44px rgba(0, 0, 0, 0.45);
+    inset 0 3px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -5px 14px rgba(0, 0, 0, 0.55),
+    0 20px 44px rgba(0, 0, 0, 0.48);
+}
+
+/* Room Code Arcade Letter Tile */
+.code-tile {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 55%, #eab308 100%);
+  color: #1e1b4b;
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 4px 0 #a16207,
+    0 8px 18px rgba(245, 158, 11, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* Festive Twinkling Fairy Lights */
+@keyframes fairyTwinkle {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+.fairy-bulb-a {
+  animation: fairyTwinkle 2.1s ease-in-out infinite;
+}
+.fairy-bulb-b {
+  animation: fairyTwinkle 2.1s ease-in-out 1.05s infinite;
 }
 
 @keyframes reactionFloat {
@@ -213,19 +306,6 @@
   animation: reactionFloat 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes shimmerSweep {
-  0% {
-    transform: translateX(-120%) skewX(-20deg);
-  }
-  100% {
-    transform: translateX(220%) skewX(-20deg);
-  }
-}
-
-.animate-shimmer {
-  animation: shimmerSweep 4.5s ease-in-out infinite;
-}
-
 /* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
@@ -235,6 +315,6 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.28);
   border-radius: 999px;
 }

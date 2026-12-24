@@ -3,14 +3,16 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ['"Outfit"', '"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-        sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
+        arcade: ['"Titan One"', '"Fredoka"', 'system-ui', 'sans-serif'],
+        display: ['"Fredoka"', '"Nunito"', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['"Nunito"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
       },
       animation: {
         'float-slow': 'floatSlow 5s ease-in-out infinite',
-        'bounce-soft': 'bounceSoft 2.2s ease-in-out infinite',
-        'pulse-glow': 'pulseGlow 2.4s ease-in-out infinite',
-        'pop-in': 'popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
+        'bounce-soft': 'bounceSoft 2.1s ease-in-out infinite',
+        'pulse-glow': 'pulseGlow 2.2s ease-in-out infinite',
+        'pop-in': 'popIn 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
+        'wiggle-soft': 'wiggleSoft 2.8s ease-in-out infinite',
       },
       keyframes: {
         floatSlow: {
@@ -19,15 +21,19 @@ export default {
         },
         bounceSoft: {
           '0%, 100%': { transform: 'translateY(0px) scale(1)' },
-          '50%': { transform: 'translateY(-6px) scale(1.03)' },
+          '50%': { transform: 'translateY(-7px) scale(1.04)' },
         },
         pulseGlow: {
-          '0%, 100%': { opacity: '0.85', transform: 'scale(1)' },
-          '50%': { opacity: '1', transform: 'scale(1.03)' },
+          '0%, 100%': { opacity: '0.9', transform: 'scale(1)' },
+          '50%': { opacity: '1', transform: 'scale(1.035)' },
         },
         popIn: {
-          '0%': { opacity: '0', transform: 'scale(0.84) translateY(8px)' },
+          '0%': { opacity: '0', transform: 'scale(0.82) translateY(10px)' },
           '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
+        },
+        wiggleSoft: {
+          '0%, 100%': { transform: 'rotate(-2deg)' },
+          '50%': { transform: 'rotate(2deg)' },
         },
       },
     },

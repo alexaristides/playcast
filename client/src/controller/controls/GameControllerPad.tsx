@@ -123,28 +123,36 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
   const handleFusedSwing = (res: SwingResult) => {
     if (layout === 'bowling') {
+      // STRICT WII B-TRIGGER GRIP GATE: NEVER throw unless the player is actively holding the ball!
+      if (!holdingGripRef.current) return;
       const effectiveSpin = Math.abs(res.spin) > 0.14 ? res.spin : bowlSpin;
       const angle = Math.max(-0.45, Math.min(0.45, res.direction * 0.42));
       sendInput({ type: 'throw', power: res.power, angle, spin: effectiveSpin });
       showSwingFlash(
-        `ROLLED! ${Math.round(res.power * 100)}% Power · ${
+        `BOWLED! ${Math.round(res.power * 100)}% Power · ${
           effectiveSpin < -0.2 ? 'Left Hook' : effectiveSpin > 0.2 ? 'Right Hook' : 'Straight'
         }`
       );
       setHoldingGrip(false);
     } else if (layout === 'tennis') {
-      const dir = Math.abs(res.direction) > 0.18 ? res.direction : tennisDir;
-      sendInput({ type: 'swing', dir, lob: res.isLob });
-      showSwingFlash(
-        res.isLob
-          ? 'HIGH LOB!'
-          : res.kind === 'tennis_forehand'
-          ? `FOREHAND! ${Math.round(res.power * 100)}%`
-          : `BACKHAND! ${Math.round(res.power * 100)}%`
-      );
+      const dir = Math.abs(res.direction) > 0.1 ? res.direction : tennisDir;
+      sendInput({
+        type: 'swing',
+        dir,
+        power: res.power,
+        spin: res.spin,
+        stroke: res.stroke,
+        lob: res.isLob,
+      });
+      const mph = Math.round(res.isLob ? 54 + res.power * 22 : 68 + res.power * 46);
+      const place = dir < -0.24 ? 'LEFT' : dir > 0.24 ? 'RIGHT' : 'CENTER';
+      const spinLabel = res.isLob ? 'HIGH LOB' : res.spin > 0.28 ? 'TOPSPIN' : res.spin < -0.28 ? 'SLICE' : 'DRIVE';
+      showSwingFlash(`${res.stroke.toUpperCase()} ${place} · ${mph} MPH · ${spinLabel}!`);
     } else if (layout === 'golf') {
+      // STRICT WII GOLF GRIP GATE: Aim freely first, then HOLD club & swing!
+      if (!holdingGripRef.current) return;
       sendInput({ type: 'shoot', angle: golfAngle, power: res.power });
-      showSwingFlash(`SWING! ${Math.round(res.power * 100)}% Power`);
+      showSwingFlash(`GOLF SWING! ${Math.round(res.power * 100)}% Power`);
       setHoldingGrip(false);
     } else if (layout === 'swing') {
       sendInput({ type: 'swing' });
@@ -173,13 +181,22 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     onSwing: handleFusedSwing,
     onTilt: (tilt) => {
       if (layout === 'bowling' && !touchFallback) {
-        const nextAim = Math.max(-0.65, Math.min(0.65, tilt.steerX * 0.65));
-        setBowlAim(Number(nextAim.toFixed(2)));
-        sendInput({ type: 'aim', x: nextAim, spin: bowlSpin });
+        // Aim freely while NOT holding ball (holding locks your starting lane board just like Wii Bowling!)
+        if (!holdingGripRef.current) {
+          const nextAim = Math.max(-0.65, Math.min(0.65, tilt.steerX * 0.65));
+          setBowlAim(Number(nextAim.toFixed(2)));
+          sendInput({ type: 'aim', x: nextAim, spin: bowlSpin });
+        }
+      } else if (layout === 'tennis' && !touchFallback) {
+        // Live racket aim preview from wrist yaw + roll angle!
+        const liveDir = Math.max(-1, Math.min(1, tilt.yawDeg / 45 + tilt.steerX * 0.45));
+        setTennisDir(Number(liveDir.toFixed(2)));
       } else if (layout === 'golf' && !touchFallback) {
-        const nextAng = Math.max(-0.65, Math.min(0.65, tilt.steerX * 0.65));
-        setGolfAngle(Number(nextAng.toFixed(2)));
-        sendInput({ type: 'aim', angle: nextAng, power: 0.72 });
+        if (!holdingGripRef.current) {
+          const nextAng = Math.max(-0.65, Math.min(0.65, tilt.steerX * 0.65));
+          setGolfAngle(Number(nextAng.toFixed(2)));
+          sendInput({ type: 'aim', angle: nextAng, power: 0.72 });
+        }
       } else if ((layout === 'steer' || layout === 'chimney') && !touchSteeringRef.current) {
         setSteerVal(tilt.steerX);
         sendInput({ type: 'steer', x: tilt.steerX });
@@ -320,13 +337,41 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             </div>
           )}
 
-          {/* Lane Rail Alignment Indicator */}
-          <div className="relative h-3.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden shadow-inner">
-            <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
-            <div
-              className="absolute top-0.5 bottom-0.5 w-7 -ml-3.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 shadow-[0_0_10px_#FACC15]"
-              style={{ left: `${50 + bowlAim * 65}%` }}
-            />
+          {/* Lane Rail Alignment Indicator + Fine Nudge Arrows */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.max(-0.65, Number((bowlAim - 0.12).toFixed(2)));
+                setBowlAim(next);
+                sendInput({ type: 'aim', x: next, spin: bowlSpin });
+                vibrate(10);
+              }}
+              className="tactile-btn px-2.5 py-1 rounded-lg bg-white/12 border border-white/20 text-xs font-black"
+              aria-label="Aim Left"
+            >
+              ◀
+            </button>
+            <div className="relative flex-1 h-3.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden shadow-inner">
+              <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
+              <div
+                className="absolute top-0.5 bottom-0.5 w-7 -ml-3.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 shadow-[0_0_10px_#FACC15]"
+                style={{ left: `${50 + bowlAim * 65}%` }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.min(0.65, Number((bowlAim + 0.12).toFixed(2)));
+                setBowlAim(next);
+                sendInput({ type: 'aim', x: next, spin: bowlSpin });
+                vibrate(10);
+              }}
+              className="tactile-btn px-2.5 py-1 rounded-lg bg-white/12 border border-white/20 text-xs font-black"
+              aria-label="Aim Right"
+            >
+              ▶
+            </button>
           </div>
 
           {touchFallback && (
@@ -371,40 +416,55 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           )}
         </div>
 
-        {/* Center Wii Motion Bowling Hardware Grip OR Touch Swipe Fallback */}
+        {/* Center Wii Motion Bowling Hardware Grip (Authentic Wii B-Trigger Hold -> Swing -> Release!) */}
         {!touchFallback ? (
           <div
             data-testid="bowling-motion-grip"
-            onPointerDown={() => {
+            onPointerDown={(e) => {
               if (isRolling || isDone) return;
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              holdingGripRef.current = true;
               setHoldingGrip(true);
+              motion.beginHold();
               vibrate(18);
             }}
-            onPointerUp={() => setHoldingGrip(false)}
-            onPointerCancel={() => setHoldingGrip(false)}
+            onPointerUp={() => {
+              if (!holdingGripRef.current) return;
+              // Authentic Wii B-Trigger release: release thumb during forward swing to launch ball!
+              motion.releaseHold();
+              holdingGripRef.current = false;
+              setHoldingGrip(false);
+            }}
+            onPointerCancel={() => {
+              motion.cancelHold();
+              holdingGripRef.current = false;
+              setHoldingGrip(false);
+            }}
             className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition ${
               isDone
                 ? 'bg-emerald-950/60 border-emerald-400/60'
                 : isRolling
                 ? 'bg-sky-950/60 border-sky-400/60'
                 : holdingGrip
-                ? 'bg-gradient-to-b from-amber-500/35 via-orange-600/30 to-rose-700/40 border-amber-300 scale-[0.985] shadow-[0_0_32px_rgba(251,191,36,0.35)]'
+                ? 'bg-gradient-to-b from-amber-500/40 via-orange-600/35 to-rose-700/45 border-amber-300 scale-[0.985] shadow-[0_0_36px_rgba(251,191,36,0.45)]'
                 : 'wii-chassis border-white/22'
             }`}
           >
-            <BowlingHardwareSvg active={holdingGrip} intensity={motion.liveIntensity} color={player.color} />
-            <div className="font-display text-2xl font-black mt-2 tracking-tight">
+            <BowlingHardwareSvg active={holdingGrip} intensity={holdingGrip ? motion.liveIntensity : 0} color={player.color} />
+            <div className="font-display text-2xl font-bold mt-2 tracking-tight">
               {isDone
                 ? 'ALL 4 FRAMES COMPLETE!'
                 : isRolling
                 ? 'ROLLING DOWN ALLEY…'
                 : holdingGrip
-                ? 'SWING ARM FORWARD NOW!'
-                : 'HOLD & SWING TO BOWL'}
+                ? 'SWING & RELEASE THUMB!'
+                : 'HOLD BALL TO BOWL'}
             </div>
-            <p className="text-xs opacity-85 mt-1.5 max-w-xs font-medium">
+            <p className="text-xs opacity-90 mt-1.5 max-w-xs font-bold">
               {lastSwingFeedback ||
-                (myLane?.banner ? String(myLane.banner) : 'Tilt phone to aim · Twist wrist on release for curved hook!')}
+                (holdingGrip
+                  ? 'Swing arm back & forward — let go at the front (twist wrist to hook)!'
+                  : '1. Tilt phone or tap ◀ ▶ to aim · 2. HOLD ball, swing & release!')}
             </p>
           </div>
         ) : (
@@ -439,28 +499,67 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 2. WII SPORTS TENNIS — PURE MOTION RACKET
+  // 2. WII SPORTS TENNIS — PURE MOTION RACKET + TRUE DIRECTIONAL PLACEMENT
   // ======================================================
   if (layout === 'tennis') {
-    const ball = snapshot.state.ball as { targetPlayerId?: string; inWindow?: boolean; sweetSpot?: boolean } | undefined;
+    const ball = snapshot.state.ball as
+      | { targetPlayerId?: string; inWindow?: boolean; sweetSpot?: boolean; progress?: number }
+      | undefined;
     const players = (snapshot.state.players as Array<Record<string, unknown>>) || [];
     const me = players.find((p) => p.playerId === player.id);
     const isNear = Number(me?.side ?? 0) === 0;
     const isMyBall = ball?.targetPlayerId === player.id;
     const isSweet = isMyBall && Boolean(ball?.sweetSpot);
     const isHot = isMyBall && Boolean(ball?.inWindow);
+    const progPct = Math.max(0, Math.min(100, Math.round(Number(ball?.progress ?? 0) * 100)));
+    const aimPct = Math.max(8, Math.min(92, Math.round((tennisDir + 1) * 50)));
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        <div className="flex items-center justify-center gap-2 text-xs font-black py-2 px-3 rounded-xl glass-dark">
-          <span className={`w-2.5 h-2.5 rounded-full ${isNear ? 'bg-rose-500' : 'bg-sky-400'}`} />
-          <span>{isNear ? 'TEAM A · NEAR COURT' : 'TEAM B · FAR COURT'}</span>
+        {/* Top Live Court Aim & Timing Strip */}
+        <div className="glass-dark rounded-2xl p-2.5 space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-black px-1">
+            <span className="flex items-center gap-1.5">
+              <span className={`w-2.5 h-2.5 rounded-full ${isNear ? 'bg-rose-500' : 'bg-sky-400'}`} />
+              <span>{isNear ? 'TEAM A · NEAR' : 'TEAM B · FAR'}</span>
+            </span>
+            <span className="text-amber-300">
+              AIM: {tennisDir < -0.22 ? '◀ CROSS LEFT' : tennisDir > 0.22 ? 'CROSS RIGHT ▶' : 'CENTER DRIVE'}
+            </span>
+          </div>
+
+          {/* Live Gyro Racket Aim Bar */}
+          <div className="relative h-2.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden">
+            <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/25" />
+            <div
+              className="absolute top-0 bottom-0 w-7 -ml-3.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34D399]"
+              style={{ left: `${aimPct}%` }}
+            />
+          </div>
+
+          {/* Live Incoming Timing Bar (Early = Cross, Center = Gold Smash, Late = Down the Line!) */}
+          {isMyBall && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[9px] font-black uppercase tracking-wider opacity-80">
+                <span>Early (Cross)</span>
+                <span className="text-amber-300">Gold Smash</span>
+                <span>Late (Line)</span>
+              </div>
+              <div className="relative h-2.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden">
+                <div className="absolute inset-y-0 left-[74%] w-[24%] bg-amber-400/35 border-x border-amber-300" />
+                <div
+                  className={`h-full transition-all duration-75 ${isSweet ? 'bg-amber-300' : 'bg-emerald-400'}`}
+                  style={{ width: `${progPct}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {!touchFallback ? (
           <div
             data-testid="tennis-motion-racket"
-            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition ${
               isSweet
                 ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 text-slate-950 border-white animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
                 : isHot
@@ -472,20 +571,22 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           >
             <div
               className="mb-2 transition-transform duration-75"
-              style={{ transform: `rotate(${motion.liveTilt.rawRollDeg * 0.8}deg) scale(${1 + motion.liveIntensity * 0.24})` }}
+              style={{
+                transform: `rotate(${motion.liveTilt.rawRollDeg * 0.85}deg) scale(${1 + motion.liveIntensity * 0.24})`,
+              }}
             >
               <TennisRacketSvg hot={isSweet || isHot} />
             </div>
-            <div className="font-display text-3xl font-black tracking-tight">
-              {isSweet ? 'SWING RACKET NOW!' : isHot ? 'SWING NOW!' : isMyBall ? 'BALL INCOMING…' : 'HOLD LIKE A RACKET'}
+            <div className="font-display text-3xl font-bold tracking-tight">
+              {isSweet ? 'SMASH NOW!' : isHot ? 'SWING NOW!' : isMyBall ? 'BALL INCOMING…' : 'HOLD LIKE A RACKET'}
             </div>
-            <p className="text-xs font-bold opacity-85 mt-2 max-w-xs">
+            <p className="text-xs font-extrabold opacity-90 mt-2 max-w-xs">
               {lastSwingFeedback ||
                 (me?.lastCallout
                   ? String(me.lastCallout)
-                  : 'Swing Forehand (Right) · Backhand (Left) · Flick Up for High Lob!')}
+                  : 'Swing Early/Left = Cross-Court · Late/Right = Down the Line · Twist = Topspin/Slice · Flick Up = Lob!')}
             </p>
-            <div className="w-48 h-2.5 rounded-full bg-black/35 overflow-hidden mt-4 border border-white/25">
+            <div className="w-48 h-2.5 rounded-full bg-black/35 overflow-hidden mt-3 border border-white/25">
               <div
                 className="h-full bg-white transition-all duration-75"
                 style={{ width: `${Math.round(motion.liveIntensity * 100)}%` }}
@@ -695,37 +796,52 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         {!touchFallback ? (
           <div
             data-testid="golf-motion-club"
-            onPointerDown={() => {
+            onPointerDown={(e) => {
               if (!shotTaken) {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                holdingGripRef.current = true;
                 setHoldingGrip(true);
+                motion.beginHold();
                 vibrate(15);
               }
             }}
-            onPointerUp={() => setHoldingGrip(false)}
-            onPointerCancel={() => setHoldingGrip(false)}
+            onPointerUp={() => {
+              if (!holdingGripRef.current) return;
+              motion.releaseHold();
+              holdingGripRef.current = false;
+              setHoldingGrip(false);
+            }}
+            onPointerCancel={() => {
+              motion.cancelHold();
+              holdingGripRef.current = false;
+              setHoldingGrip(false);
+            }}
             className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
               shotTaken
                 ? 'bg-emerald-950/60 border-emerald-400/60'
                 : holdingGrip
-                ? 'bg-gradient-to-b from-emerald-500/35 to-teal-800/45 border-emerald-300 shadow-[0_0_30px_rgba(16,185,129,0.35)]'
+                ? 'bg-gradient-to-b from-emerald-500/40 to-teal-800/50 border-emerald-300 shadow-[0_0_32px_rgba(16,185,129,0.45)]'
                 : 'wii-chassis border-white/22'
             }`}
           >
             <GolfClubSvg active={holdingGrip} />
-            <div className="font-display text-2xl font-black mt-2">
+            <div className="font-display text-2xl font-bold mt-2">
               {shotTaken
                 ? String(me?.callout || 'BALL IN FLIGHT!')
                 : holdingGrip
-                ? 'SWING CLUB SMOOTHLY!'
-                : 'HOLD & SWING LIKE A GOLF CLUB'}
+                ? 'SWING & RELEASE CLUB!'
+                : 'HOLD CLUB TO SWING'}
             </div>
-            <p className="text-xs opacity-80 mt-2 max-w-xs">
-              {lastSwingFeedback || 'Tilt phone to aim · Gentle swing = chip · Fast swing = full drive!'}
+            <p className="text-xs opacity-90 mt-2 max-w-xs font-bold">
+              {lastSwingFeedback ||
+                (holdingGrip
+                  ? 'Smooth gentle swing = chip · Fast full swing = drive!'
+                  : '1. Tilt phone to aim · 2. HOLD club, swing smoothly & release!')}
             </p>
             <div className="w-52 h-3 rounded-full bg-black/40 overflow-hidden mt-4 border border-white/25">
               <div
                 className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75"
-                style={{ width: `${Math.round(motion.liveIntensity * 100)}%` }}
+                style={{ width: `${Math.round((holdingGrip ? motion.liveIntensity : 0) * 100)}%` }}
               />
             </div>
           </div>

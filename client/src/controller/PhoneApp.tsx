@@ -26,7 +26,13 @@ import { PlayerAvatar } from '../components/PlayerAvatar';
 import { getSocket } from '../lib/socket';
 import { GameControllerPad } from './controls/GameControllerPad';
 import { MotionCalibrationSheet } from './MotionCalibrationSheet';
-import { requestMotionPermissionsFromGesture, useMotionController, useWakeLock, vibrate } from './useMotion';
+import {
+  detectMobilePlatform,
+  requestMotionPermissionsFromGesture,
+  useMotionController,
+  useWakeLock,
+  vibrate,
+} from './useMotion';
 
 interface PhoneAppProps {
   initialRoomCode?: string;
@@ -80,6 +86,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [scorePop, setScorePop] = useState<string>('');
   const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
   const prevScoreRef = React.useRef<number>(0);
+  const typedOnIosRef = React.useRef<boolean>(false);
+  const isIosDevice = detectMobilePlatform() === 'ios';
 
   useWakeLock(Boolean(joinedPlayer));
 
@@ -158,6 +166,18 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       setJoinError('Enter the 4-letter Room Code shown on the TV!');
       return;
     }
+    // Immediately clear text focus & selection to prevent iOS Chrome/Safari "Undo Typing" shake alerts!
+    try {
+      const active = document.activeElement as HTMLInputElement | null;
+      if (active && typeof active.blur === 'function') {
+        active.readOnly = true;
+        active.blur();
+      }
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      // ignore
+    }
+
     setJoining(true);
     setJoinError('');
     vibrate(20);
@@ -178,8 +198,6 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           setJoinError(resp?.error || 'Could not join room');
           return;
         }
-        setJoinedPlayer(resp.player);
-        setRoom(resp.room);
         try {
           localStorage.setItem(
             STORAGE_KEY,
@@ -188,6 +206,15 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
         } catch {
           // Ignore private browsing storage error
         }
+        // On iOS Chrome/Safari, if the player typed in a text field, do a 1-time clean reload straight into
+        // the active controller (via saved token) so WKWebView starts with a 100% empty NSUndoManager and
+        // NEVER pops up the iOS "Undo Typing" shake dialog while swinging in Tennis or Bowling!
+        if (isIosDevice && typedOnIosRef.current) {
+          window.location.replace(`/play/${resp.room.code}?clean=1`);
+          return;
+        }
+        setJoinedPlayer(resp.player);
+        setRoom(resp.room);
       }
     );
   };
@@ -266,19 +293,26 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   // ======================================================
   if (!joinedPlayer || !room) {
     return (
-      <div className="min-h-[100dvh] theme-christmas text-white flex flex-col justify-between px-4 py-3 max-w-md mx-auto">
-        <div className="flex flex-col items-center text-center">
-          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-black tracking-wider text-amber-300 mb-1">
+      <div className="relative min-h-[100dvh] theme-christmas text-white flex flex-col justify-between px-4 py-3 max-w-md mx-auto overflow-hidden">
+        <img
+          src="/art/lobby-christmas.jpg"
+          alt=""
+          aria-hidden="true"
+          className="fixed inset-0 w-full h-full object-cover opacity-55 pointer-events-none"
+        />
+        <div className="fixed inset-0 bg-gradient-to-b from-slate-950/65 via-slate-950/55 to-slate-950/85 pointer-events-none" />
+        <div className="relative z-10 flex flex-col items-center text-center">
+          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black tracking-wider shadow mb-1">
             <Smartphone className="w-3 h-3" />
             <span>WII MOTION PHONE CONTROLLER</span>
           </div>
           <div className="flex items-center gap-2">
-            <BrandCrest theme="christmas" size={28} />
-            <h1 className="font-display text-2xl font-black tracking-tight">Join PLAYCAST TV</h1>
+            <BrandCrest theme="christmas" size={30} />
+            <h1 className="game-logo-text text-2xl tracking-wide">Join PLAYCAST</h1>
           </div>
         </div>
 
-        <form onSubmit={handleJoin} className="glass-dark rounded-[1.75rem] p-3.5 my-2 space-y-2.5">
+        <form onSubmit={handleJoin} className="relative z-10 glass-dark rounded-[2rem] p-3.5 my-2 space-y-2.5">
           {/* Live Expressive Avatar Preview */}
           <div className="flex justify-center pt-0.5">
             <PlayerAvatar avatarId={avatarId} hatId={hatId} color={selectedColorHex} size={66} bounce />
@@ -286,23 +320,36 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider opacity-75">TV Room Code</label>
+              <label className="text-[10px] font-black uppercase tracking-wider text-amber-200">Room Code</label>
               <input
                 data-testid="room-code-input"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
                 value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 4))}
+                onChange={(e) => {
+                  if (isIosDevice) typedOnIosRef.current = true;
+                  setRoomCode(e.target.value.toUpperCase().slice(0, 4));
+                }}
                 placeholder="ABCD"
-                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-950/90 border border-white/20 font-display font-black text-lg tracking-widest text-center uppercase text-amber-400 focus:outline-none focus:border-amber-400"
+                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-950/90 border-2 border-amber-300/50 font-arcade text-lg tracking-widest text-center uppercase text-amber-300 focus:outline-none focus:border-amber-300"
               />
             </div>
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider opacity-75">Your Name</label>
+              <label className="text-[10px] font-black uppercase tracking-wider text-amber-200">Your Name</label>
               <input
                 data-testid="player-name-input"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
                 value={name}
-                onChange={(e) => setName(e.target.value.slice(0, 14))}
+                onChange={(e) => {
+                  if (isIosDevice) typedOnIosRef.current = true;
+                  setName(e.target.value.slice(0, 14));
+                }}
                 placeholder="e.g. Alex"
-                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-950/90 border border-white/20 font-bold text-sm focus:outline-none focus:border-sky-400"
+                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-950/90 border-2 border-white/25 font-extrabold text-sm focus:outline-none focus:border-sky-300"
               />
             </div>
           </div>
@@ -395,15 +442,15 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
             onClick={() => {
               void requestMotionPermissionsFromGesture();
             }}
-            className="tactile-btn btn-3d-primary w-full py-3.5 rounded-2xl text-white font-display font-black text-lg flex items-center justify-center gap-2 disabled:opacity-50"
+            className="tactile-btn btn-3d-primary w-full py-3.5 rounded-2xl text-white font-display font-bold text-lg flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Rocket className="w-5 h-5" />
-            <span>{joining ? 'Connecting…' : 'JOIN LIVING ROOM TV'}</span>
+            <span>{joining ? 'Connecting…' : 'JOIN THE GAME!'}</span>
           </button>
         </form>
 
-        <div className="text-center text-[11px] opacity-65 font-medium">
-          Look at the TV screen for the 4-letter Room Code
+        <div className="relative z-10 text-center text-[11px] text-amber-100/85 font-bold">
+          Enter the 4-letter code shown on the shared screen (TV, laptop, iPad or monitor)
         </div>
       </div>
     );
@@ -472,6 +519,18 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
         <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold text-center">{joinError}</div>
       )}
 
+      {/* One-Tap iOS Wii Motion Activation Banner (shown right after clean anti-Undo-Typing reload!) */}
+      {boardMotion.status === 'prompt' && room.phase === 'lobby' && (
+        <button
+          type="button"
+          onClick={() => void boardMotion.requestPermission()}
+          className="tactile-btn btn-3d-sky mx-4 mt-2.5 py-2.5 px-4 rounded-2xl font-display font-bold text-sm flex items-center justify-center gap-2 animate-pulse"
+        >
+          <Smartphone className="w-4 h-4" />
+          <span>Tap Once to Activate Wii Motion &amp; Gyro!</span>
+        </button>
+      )}
+
       {/* 1. LOBBY PHONE SCREEN (Toys + VIP Couch Remote) */}
       {room.phase === 'lobby' && (
         <div className="flex-1 flex flex-col p-4 gap-3 overflow-y-auto">
@@ -480,11 +539,11 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               <button
                 onClick={() => setVipPanel('remote')}
                 className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                  vipPanel === 'remote' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-80'
+                  vipPanel === 'remote' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-85'
                 }`}
               >
                 <Crown className="w-3.5 h-3.5" />
-                <span>VIP TV Remote</span>
+                <span>VIP Remote</span>
               </button>
               <button
                 onClick={() => setVipPanel('toys')}
@@ -510,17 +569,17 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     bounce
                   />
                 </div>
-                <h2 className="font-display text-2xl font-black">You&apos;re In!</h2>
-                <p className="text-xs opacity-80 mt-1 leading-relaxed">
+                <h2 className="font-arcade text-2xl game-stroke-sm">You&apos;re In!</h2>
+                <p className="text-xs opacity-90 mt-1 leading-relaxed font-semibold">
                   {joinedPlayer.isVip
-                    ? 'You are VIP — switch to VIP TV Remote above to start games right from the couch!'
-                    : 'Look at the TV — waiting for the host to start a game!'}
+                    ? 'You are VIP — switch to VIP Remote above to launch games from anywhere in the room!'
+                    : 'Look at the shared screen — waiting for the host to start!'}
                 </p>
               </div>
 
               <div>
-                <div className="text-[11px] font-black uppercase tracking-wider opacity-75 text-center mb-2">
-                  Tap to Toss onto the TV Screen
+                <div className="text-[11px] font-black uppercase tracking-wider text-amber-200 text-center mb-2">
+                  Tap to Toss onto the Big Screen!
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   {(
@@ -611,8 +670,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           <div className="animate-bounce-soft">
             <TrophyCrestSvg size={82} />
           </div>
-          <h2 className="font-display text-3xl font-black">{room.cup?.title}</h2>
-          <p className="text-sm opacity-80">5 epic events ahead — watch the TV!</p>
+          <h2 className="font-arcade text-3xl game-stroke-sm">{room.cup?.title}</h2>
+          <p className="text-sm font-bold opacity-90">5 epic events ahead — watch the shared screen!</p>
           {joinedPlayer.isVip && (
             <button
               onClick={() => sendControl('control:continue')}
@@ -697,7 +756,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 opacity-90">
               <BrandCrest theme="christmas" size={76} />
-              <div className="font-display text-2xl font-black">Watch the TV Board!</div>
+              <div className="font-arcade text-2xl game-stroke-sm">Watch the Board!</div>
               <p className="text-sm opacity-75">
                 {room.board.subPhase === 'pre_minigame'
                   ? 'Minigame starting in a moment — get ready!'
@@ -763,7 +822,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               </button>
             </div>
           ) : (
-            <p className="text-xs opacity-70">Check out the podium on the TV!</p>
+            <p className="text-xs font-bold opacity-80">Check out the podium on the big screen!</p>
           )}
         </div>
       )}
