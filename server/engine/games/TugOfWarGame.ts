@@ -67,7 +67,8 @@ export class TugOfWarGame extends BaseGame {
     pl.pullAnim = 0.24;
     const golden = this.isGoldenWindow();
     const teamSize = Math.max(1, Object.values(this.pullers).filter((x) => x.team === pl.team).length);
-    const normalizedForce = (golden ? 0.14 : 0.045) / Math.sqrt(teamSize);
+    // Linearly normalize by teamSize so uneven teams (2v1, 3v2, 4v3) have 100% identical total pulling power!
+    const normalizedForce = (golden ? 0.18 : 0.06) / teamSize;
 
     if (pl.team === 0) {
       this.ropePos -= normalizedForce;

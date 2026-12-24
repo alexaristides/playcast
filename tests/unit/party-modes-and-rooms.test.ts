@@ -30,70 +30,85 @@ function makePlayers(count: number): PlayerProfile[] {
 }
 
 describe('Party Modes & RoomManager Edge Cases', () => {
-  it('completes a full 5-turn North Pole Christmas Board match with 8 players', () => {
-    const players = makePlayers(8);
-    const board = new BoardMode(players, 5);
+  for (const count of [2, 3, 4, 5, 6, 7, 8]) {
+    it(`completes a full 5-turn North Pole Christmas Board match with ${count} players`, () => {
+      const players = makePlayers(count);
+      const board = new BoardMode(players, 5);
 
-    let safety = 0;
-    let minigamesPlayed = 0;
+      let safety = 0;
+      let minigamesPlayed = 0;
 
-    while (board.subPhase !== 'finished' && safety < 5000) {
-      safety += 1;
+      while (board.subPhase !== 'finished' && safety < 5000) {
+        safety += 1;
 
-      // Humans roll immediately on their turn
-      const active = board.getActiveRollerId();
-      if (active) {
-        board.rollDice(active);
+        const active = board.getActiveRollerId();
+        if (active) {
+          board.rollDice(active);
+        }
+
+        const snap = board.getSnapshot();
+        if (snap.subPhase === 'star_offer' && snap.pendingStarBuyerId) {
+          board.respondStarOffer(snap.pendingStarBuyerId, true);
+        }
+
+        const outcome = board.tick(0.5);
+        if (outcome.launchMinigame) {
+          minigamesPlayed += 1;
+          const g = createGame(outcome.launchMinigame, players, { introDuration: 0, durationOverride: 2 });
+          g.init();
+          g.skipIntro();
+          for (let t = 0; t < 50 && g.phase !== 'finished'; t++) g.step(0.05);
+          g.forceFinish();
+          board.applyMinigameResults(g.getResults());
+        }
       }
 
-      const snap = board.getSnapshot();
-      if (snap.subPhase === 'star_offer' && snap.pendingStarBuyerId) {
-        board.respondStarOffer(snap.pendingStarBuyerId, true);
-      }
+      expect(board.subPhase).toBe('finished');
+      expect(minigamesPlayed).toBe(5);
 
-      const outcome = board.tick(0.5);
-      if (outcome.launchMinigame) {
-        minigamesPlayed += 1;
-        const g = createGame(outcome.launchMinigame, players, { introDuration: 0, durationOverride: 2 });
+      const finalResults = board.buildFinalResults();
+      expect(finalResults.mode).toBe('board');
+      expect(finalResults.standings.length).toBe(count);
+      expect(finalResults.awards.length).toBe(3); // 3 Christmas Bonus Stars!
+      const totalStars = finalResults.standings.reduce((s, r) => s + r.primaryScore, 0);
+      expect(totalStars).toBeGreaterThanOrEqual(3);
+    });
+
+    it(`runs a full 5-event Holiday Grand Prix Cup with ${count} players + 1.5x finale multiplier`, () => {
+      const players = makePlayers(count);
+      const cup = new CupMode(players, { cupId: CUPS[count % CUPS.length].id });
+
+      for (let i = 0; i < 5; i++) {
+        const gid = cup.getCurrentGameId();
+        const g = createGame(gid, players, { introDuration: 0, durationOverride: 1.5 });
         g.init();
         g.skipIntro();
-        for (let t = 0; t < 50 && g.phase !== 'finished'; t++) g.step(0.05);
+        for (let t = 0; t < 40 && g.phase !== 'finished'; t++) g.step(0.05);
         g.forceFinish();
-        board.applyMinigameResults(g.getResults());
+        const res = cup.applyGameResults(g.getResults());
+        expect(res.finished).toBe(i === 4);
       }
+
+      const podium = cup.buildFinalResults();
+      expect(podium.standings.length).toBe(count);
+      expect(podium.standings[0].primaryScore).toBeGreaterThan(0);
+      expect(podium.awards.length).toBeGreaterThanOrEqual(1);
+    });
+  }
+
+  it('keeps Rocket Tug-of-War 100% fair on odd player counts (3, 5, 7 players)', () => {
+    for (const count of [3, 5, 7]) {
+      const players = makePlayers(count).map((p) => ({ ...p, isBot: false }));
+      const game = createGame('tugofwar', players, { introDuration: 0, durationOverride: 20 });
+      game.init();
+      game.skipIntro();
+      // Every single player pulls simultaneously -> uneven teams (2v1, 3v2, 4v3) must balance to ropePos === 0!
+      for (const p of players) {
+        game.handleInput(p.id, { type: 'pull' });
+      }
+      const snap = game.getSnapshot();
+      expect(Math.abs(Number(snap.state.ropePos))).toBeLessThan(0.002);
     }
-
-    expect(board.subPhase).toBe('finished');
-    expect(minigamesPlayed).toBe(5);
-
-    const finalResults = board.buildFinalResults();
-    expect(finalResults.mode).toBe('board');
-    expect(finalResults.standings.length).toBe(8);
-    expect(finalResults.awards.length).toBe(3); // 3 Christmas Bonus Stars!
-    // At least bonus stars were awarded so total stars >= 3
-    const totalStars = finalResults.standings.reduce((s, r) => s + r.primaryScore, 0);
-    expect(totalStars).toBeGreaterThanOrEqual(3);
-  });
-
-  it('runs a full 5-event Holiday Grand Prix Cup with 8 players + 1.5x finale multiplier', () => {
-    const players = makePlayers(8);
-    const cup = new CupMode(players, { cupId: CUPS[0].id });
-
-    for (let i = 0; i < 5; i++) {
-      const gid = cup.getCurrentGameId();
-      const g = createGame(gid, players, { introDuration: 0, durationOverride: 1.5 });
-      g.init();
-      g.skipIntro();
-      for (let t = 0; t < 40 && g.phase !== 'finished'; t++) g.step(0.05);
-      g.forceFinish();
-      const res = cup.applyGameResults(g.getResults());
-      expect(res.finished).toBe(i === 4);
-    }
-
-    const podium = cup.buildFinalResults();
-    expect(podium.standings.length).toBe(8);
-    expect(podium.standings[0].primaryScore).toBeGreaterThan(0);
-    expect(podium.awards.length).toBeGreaterThanOrEqual(1);
   });
 
   it('handles endless Party Shuffle across 22 consecutive games without error', () => {

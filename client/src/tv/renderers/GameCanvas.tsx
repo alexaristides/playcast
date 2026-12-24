@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
-import type { GameSnapshot } from '@shared/types';
+import React, { useEffect, useMemo, useRef } from 'react';
+import type { GameSnapshot, PlayerProfile } from '@shared/types';
 import { audioEngine } from '../audio';
+import type { PlayerMetaMap } from './renderUtils';
 import { renderArchery, renderBowling, renderGolf, renderHomeRun, renderTennis } from './sportsRenderers';
 import { renderBumper, renderCoinRush, renderFloorLava, renderHotPotato, renderTugOfWar } from './partyRenderers';
 import { renderFishing, renderMemory, renderReflex, renderRhythm, renderTrivia } from './skillRenderers';
@@ -8,6 +9,7 @@ import { renderChimney, renderCookie, renderGiftStack, renderSleigh, renderSnowb
 
 interface GameCanvasProps {
   snapshot: GameSnapshot;
+  players?: PlayerProfile[];
 }
 
 interface BurstParticle {
@@ -36,7 +38,8 @@ type RendererFn = (
   h: number,
   state: Record<string, unknown>,
   scores: Record<string, number>,
-  time: number
+  time: number,
+  meta: PlayerMetaMap
 ) => void;
 
 const RENDERERS: Record<GameSnapshot['gameId'], RendererFn> = {
@@ -64,9 +67,17 @@ const RENDERERS: Record<GameSnapshot['gameId'], RendererFn> = {
 
 const PALETTE_SPARK = ['#FDE047', '#F97316', '#38BDF8', '#F43F5E', '#34D399', '#FFFFFF'];
 
-export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
+export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot, players = [] }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const snapshotRef = useRef<GameSnapshot>(snapshot);
+  const metaMap = useMemo<PlayerMetaMap>(() => {
+    const out: PlayerMetaMap = {};
+    for (const p of players) out[p.id] = { avatarId: p.avatarId, hatId: p.hatId };
+    return out;
+  }, [players]);
+  const metaRef = useRef<PlayerMetaMap>(metaMap);
+  metaRef.current = metaMap;
+
   const lastCueIdRef = useRef<number>(-1);
   const prevScoresRef = useRef<Record<string, number>>({});
   const lastSecBeepRef = useRef<number>(-1);
@@ -75,11 +86,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
   const particlesRef = useRef<BurstParticle[]>([]);
   const popsRef = useRef<ScorePop[]>([]);
 
-  // Trigger Game Juice on sound cues, score deltas, and final-5s countdown!
   useEffect(() => {
     snapshotRef.current = snapshot;
 
-    // 1. Final 5 seconds urgency tick & intro 3-2-1 tick
     if (snapshot.phase === 'intro') {
       const sec = Math.ceil(snapshot.introRemaining);
       if (sec > 0 && sec <= 3 && sec !== lastSecBeepRef.current) {
@@ -94,7 +103,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
       }
     }
 
-    // 2. Hit / Strike / Boom / Coin visual particles & camera shake!
     const cue = snapshot.soundCue;
     if (cue && cue.id !== lastCueIdRef.current) {
       lastCueIdRef.current = cue.id;
@@ -104,10 +112,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
 
       if (isBig) {
         shakeRef.current = Math.min(16, shakeRef.current + 12);
-        flashRef.current = {
-          alpha: 0.24,
-          color: sfx === 'boom' ? '#F97316' : '#FEF08A',
-        };
+        flashRef.current = { alpha: 0.24, color: sfx === 'boom' ? '#F97316' : '#FEF08A' };
       } else if (isMedium) {
         shakeRef.current = Math.min(10, shakeRef.current + 5);
       }
@@ -142,7 +147,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
       }
     }
 
-    // 3. Floating +Score Popups when players score points!
     const prev = prevScoresRef.current;
     const keys = Object.keys(snapshot.scores);
     keys.forEach((pid, idx) => {
@@ -193,7 +197,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
       const w = canvas.width / dpr;
       const h = canvas.height / dpr;
 
-      // Decay camera shake
       let sx = 0;
       let sy = 0;
       if (shakeRef.current > 0.2) {
@@ -210,10 +213,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
 
       const renderer = RENDERERS[snap.gameId];
       if (renderer) {
-        renderer(ctx, w, h, snap.state, snap.scores, now / 1000);
+        renderer(ctx, w, h, snap.state, snap.scores, now / 1000, metaRef.current);
       }
 
-      // Render juicy impact bursts & sparkles
       const parts = particlesRef.current;
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
@@ -240,7 +242,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
         ctx.restore();
       }
 
-      // Render rising +Score popups
       const pops = popsRef.current;
       for (let i = pops.length - 1; i >= 0; i--) {
         const pop = pops[i];
@@ -262,7 +263,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
         ctx.restore();
       }
 
-      // Subtle screen impact flash
       if (flashRef.current.alpha > 0.01) {
         ctx.fillStyle = flashRef.current.color;
         ctx.globalAlpha = flashRef.current.alpha;
@@ -275,7 +275,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
     };
 
     rafId = requestAnimationFrame(loop);
-
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
@@ -283,7 +282,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot }) => {
   }, []);
 
   return (
-    <div className="relative w-full h-full overflow-hidden rounded-3xl shadow-2xl border border-white/15 bg-slate-950">
+    <div className="relative w-full h-full overflow-hidden rounded-3xl shadow-2xl border border-white/20 bg-slate-950">
       <canvas ref={canvasRef} className="w-full h-full block" />
     </div>
   );

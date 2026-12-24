@@ -11,6 +11,8 @@
     padding: 0;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1,
@@ -31,45 +33,165 @@
   overscroll-behavior: none;
 }
 
-/* Theme shells */
+/* Nintendo × Apple × Google Ambient Living Room Shells */
 .theme-christmas {
-  background: radial-gradient(circle at 20% 10%, #1c3b64 0%, #0d1d35 55%, #07101f 100%);
+  background:
+    radial-gradient(ellipse 68% 48% at 18% 8%, rgba(30, 82, 138, 0.72) 0%, transparent 65%),
+    radial-gradient(ellipse 52% 45% at 88% 12%, rgba(190, 24, 93, 0.28) 0%, transparent 60%),
+    radial-gradient(ellipse 55% 42% at 50% 100%, rgba(16, 185, 129, 0.2) 0%, transparent 62%),
+    linear-gradient(165deg, #0e203d 0%, #091529 52%, #050c19 100%);
   color: #f8fafc;
 }
 
 .theme-wii {
-  background: radial-gradient(circle at 25% 15%, #ffffff 0%, #e7f3ff 52%, #cfe5ff 100%);
+  background:
+    radial-gradient(ellipse 70% 50% at 22% 10%, rgba(255, 255, 255, 0.96) 0%, transparent 62%),
+    radial-gradient(ellipse 55% 50% at 85% 90%, rgba(125, 211, 252, 0.55) 0%, transparent 65%),
+    linear-gradient(160deg, #f8fbff 0%, #e4f1ff 50%, #cde4ff 100%);
   color: #0f172a;
 }
 
 .theme-neon {
-  background: radial-gradient(circle at 20% 10%, #2d1457 0%, #110b26 55%, #070512 100%);
+  background:
+    radial-gradient(ellipse 65% 45% at 20% 10%, rgba(126, 34, 206, 0.52) 0%, transparent 62%),
+    radial-gradient(ellipse 55% 45% at 86% 85%, rgba(14, 165, 233, 0.34) 0%, transparent 60%),
+    linear-gradient(165deg, #1b0c3b 0%, #0d0821 55%, #05030e 100%);
   color: #f8fafc;
 }
 
-/* Frosted Apple-Nintendo cards */
+/* Apple visionOS-grade Frosted Glass Surfaces */
 .glass-dark {
-  background: rgba(15, 29, 52, 0.72);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: linear-gradient(165deg, rgba(22, 41, 74, 0.78) 0%, rgba(11, 22, 43, 0.84) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 22px 50px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
 }
 
 .glass-light {
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow: 0 18px 40px rgba(37, 99, 235, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92) 0%, rgba(241, 248, 255, 0.84) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 18px 42px rgba(37, 99, 235, 0.13),
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
+/* Sculpted Nintendo 3D Tactile Physics */
 .tactile-btn {
-  transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease, filter 0.12s ease;
+  position: relative;
+  transition:
+    transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.14s ease,
+    filter 0.14s ease,
+    border-color 0.14s ease;
 }
 
-.tactile-btn:active {
-  transform: scale(0.95) translateY(2px);
+.tactile-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: scale(0.96) translateY(2px);
+}
+
+.btn-3d-primary {
+  background: linear-gradient(180deg, #ff5f6d 0%, #e63946 48%, #c81e32 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 6px 0 #881322,
+    0 12px 26px rgba(230, 57, 70, 0.42),
+    inset 0 2px 1px rgba(255, 255, 255, 0.4);
+}
+.btn-3d-primary:active:not(:disabled) {
+  box-shadow:
+    0 2px 0 #881322,
+    0 4px 12px rgba(230, 57, 70, 0.32),
+    inset 0 2px 1px rgba(255, 255, 255, 0.3);
+  transform: translateY(4px) scale(0.985);
+}
+
+.btn-3d-gold {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 45%, #eab308 100%);
+  color: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 5px 0 #a16207,
+    0 10px 24px rgba(245, 158, 11, 0.38),
+    inset 0 2px 1px rgba(255, 255, 255, 0.75);
+}
+.btn-3d-gold:active:not(:disabled) {
+  box-shadow:
+    0 2px 0 #a16207,
+    0 4px 10px rgba(245, 158, 11, 0.25);
+  transform: translateY(3px) scale(0.985);
+}
+
+.btn-3d-emerald {
+  background: linear-gradient(180deg, #34d399 0%, #10b981 50%, #059669 100%);
+  color: #052e16;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 5px 0 #065f46,
+    0 10px 24px rgba(16, 185, 129, 0.38),
+    inset 0 2px 1px rgba(255, 255, 255, 0.55);
+}
+.btn-3d-emerald:active:not(:disabled) {
+  box-shadow: 0 2px 0 #065f46;
+  transform: translateY(3px) scale(0.985);
+}
+
+.btn-3d-sky {
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 55%, #0369a1 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 5px 0 #0c4a6e,
+    0 10px 24px rgba(14, 165, 233, 0.38),
+    inset 0 2px 1px rgba(255, 255, 255, 0.42);
+}
+.btn-3d-sky:active:not(:disabled) {
+  box-shadow: 0 2px 0 #0c4a6e;
+  transform: translateY(3px) scale(0.985);
+}
+
+.btn-3d-white {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  color: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 5px 0 #94a3b8,
+    0 10px 22px rgba(15, 23, 42, 0.26),
+    inset 0 2px 0 #ffffff;
+}
+.btn-3d-white:active:not(:disabled) {
+  box-shadow: 0 2px 0 #94a3b8;
+  transform: translateY(3px) scale(0.985);
+}
+
+/* Luminous QR Bezel */
+.qr-bezel {
+  background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.25),
+    0 14px 34px rgba(0, 0, 0, 0.36),
+    0 0 28px rgba(250, 204, 21, 0.16);
+}
+
+/* Hardware Chassis Surface for Phone Motion Controllers */
+.wii-chassis {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255, 255, 255, 0.13) 0%, transparent 65%),
+    linear-gradient(180deg, #162544 0%, #0b1528 55%, #070e1d 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -4px 12px rgba(0, 0, 0, 0.55),
+    0 20px 44px rgba(0, 0, 0, 0.45);
 }
 
 @keyframes reactionFloat {
@@ -89,6 +211,19 @@
 
 .animate-reaction {
   animation: reactionFloat 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmerSweep 4.5s ease-in-out infinite;
 }
 
 /* Custom sleek scrollbar */

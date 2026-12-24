@@ -256,10 +256,14 @@ async function run() {
     }
 
     // 8. Verify Room B stayed completely isolated in lobby the entire time!
+    const boardStarted = tvB.waitFor<RoomSnapshot>('room:state', (r) => r.phase === 'board' && Boolean(r.board?.activeRollerId));
     const startB = await tvB.call<{ ok: boolean }>('control:start_board', { maxTurns: 5 });
     if (!startB.ok) throw new Error('Room B board start failed');
+    const bSnap = await boardStarted;
+    const roller = bSnap.players.find((p) => p.id === bSnap.board?.activeRollerId);
+    const rollerIdx = roller ? Number(roller.name.replace('B_Player', '')) - 1 : 0;
     const rollSeen = tvB.waitFor<RoomSnapshot>('room:state', (r) => r.phase === 'board' && r.board?.lastEvent !== null);
-    phonesB[0].emit('board:roll');
+    (phonesB[rollerIdx] ?? phonesB[0]).emit('board:roll');
     await rollSeen;
     console.log('✅ Christmas Party Board + Dual-Room Isolation verified live on Cloudflare!');
 

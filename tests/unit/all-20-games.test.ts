@@ -143,7 +143,8 @@ describe('All 20 PLAYCAST Games — Catalog & Full 2–8 Player Simulation', () 
     }
   });
 
-  const playerCounts = [2, 4, 6, 8];
+  // Test EVERY single player count from 2 up to 8 (both even and odd!)
+  const playerCounts = [2, 3, 4, 5, 6, 7, 8];
 
   for (const gameId of GAME_IDS) {
     describe(`Game: ${gameId} (${GAME_MAP[gameId].title})`, () => {

@@ -10,7 +10,18 @@ import type {
   PlayerProfile,
   RoomSnapshot,
 } from '@shared/types';
-import { Crown, Dice5, Gamepad2, Smartphone, Sparkles, Trophy, Wifi, WifiOff } from 'lucide-react';
+import { Crown, Dice5, Gamepad2, Home, Rocket, RotateCcw, Smartphone, Sparkles, Wifi, WifiOff } from 'lucide-react';
+import {
+  BrandCrest,
+  CupEmblemSvg,
+  Die3DSvg,
+  GameEmblem,
+  GoldCoinSvg,
+  GoldStarSvg,
+  MedalSvg,
+  ReactionBadgeSvg,
+  TrophyCrestSvg,
+} from '../components/GameArtwork';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { getSocket } from '../lib/socket';
 import { GameControllerPad } from './controls/GameControllerPad';
@@ -22,6 +33,28 @@ interface PhoneAppProps {
 }
 
 const STORAGE_KEY = 'playcast_phone_session_v1';
+
+const HAT_SHORT_LABELS: Record<string, string> = {
+  santa: 'Santa',
+  antlers: 'Antlers',
+  elf: 'Elf',
+  crown: 'Crown',
+  beanie: 'Beanie',
+  halo: 'Halo',
+  chef: 'Chef',
+  none: 'None',
+};
+
+const HAT_DOT_COLORS: Record<string, string> = {
+  santa: '#E63946',
+  elf: '#10B981',
+  antlers: '#B45309',
+  crown: '#FACC15',
+  beanie: '#38BDF8',
+  chef: '#F8FAFC',
+  halo: '#FDE047',
+  none: '#64748B',
+};
 
 export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
@@ -84,10 +117,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       }
     };
 
-    const onConnect = () => {
-      setConnected(true);
-    };
-
+    const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
 
     const onRoomState = (raw: unknown) => {
@@ -131,7 +161,6 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     setJoining(true);
     setJoinError('');
     vibrate(20);
-    // Automatically request iOS Motion & Gyro permissions right inside the Join tap gesture!
     void requestMotionPermissionsFromGesture();
 
     getSocket().emit(
@@ -186,14 +215,20 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     ? room?.phase === 'playing' || room?.phase === 'game_intro'
       ? (gameSnap?.playerStatus?.[joinedPlayer.id] ?? '')
       : room?.phase === 'board' && room.board
-      ? `Turn ${room.board.turn}/${room.board.maxTurns} · 💰 ${room.board.players[joinedPlayer.id]?.coins ?? 0} Coins`
+      ? `Turn ${room.board.turn}/${room.board.maxTurns} · ${room.board.players[joinedPlayer.id]?.coins ?? 0} Coins`
       : ''
     : '';
 
   useEffect(() => {
     if (!joinedPlayer) return;
+    if (room?.phase !== 'playing') {
+      setScorePop('');
+      setHitPulse('none');
+      prevScoreRef.current = myScore;
+      return;
+    }
     const delta = myScore - prevScoreRef.current;
-    if (delta > 0 && room?.phase === 'playing') {
+    if (delta > 0) {
       setScorePop(`+${delta}!`);
       setHitPulse('score');
       vibrate(delta >= 50 ? [18, 25, 32] : 15);
@@ -210,7 +245,13 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   useEffect(() => {
     if (!joinedPlayer || room?.phase !== 'playing') return;
     const lower = myStatus.toLowerCase();
-    if (lower.includes('bomb') || lower.includes('chilled') || lower.includes('splash') || lower.includes('false start') || lower.includes('snapped')) {
+    if (
+      lower.includes('bomb') ||
+      lower.includes('chilled') ||
+      lower.includes('splash') ||
+      lower.includes('false start') ||
+      lower.includes('snapped')
+    ) {
       setHitPulse('danger');
       vibrate([40, 20, 40]);
       const t = setTimeout(() => setHitPulse('none'), 550);
@@ -221,65 +262,71 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const selectedColorHex = PLAYER_COLORS.find((c) => c.id === colorId)?.hex ?? PLAYER_COLORS[0].hex;
 
   // ======================================================
-  // VIEW A: PHONE JOIN & AVATAR CUSTOMIZER
+  // VIEW A: PHONE JOIN & BESPOKE AVATAR CUSTOMIZER
   // ======================================================
   if (!joinedPlayer || !room) {
     return (
       <div className="min-h-[100dvh] theme-christmas text-white flex flex-col justify-between px-4 py-3 max-w-md mx-auto">
-        <div className="text-center">
-          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold text-amber-300 mb-1">
-            <span>📱</span>
+        <div className="flex flex-col items-center text-center">
+          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-black tracking-wider text-amber-300 mb-1">
+            <Smartphone className="w-3 h-3" />
             <span>WII MOTION PHONE CONTROLLER</span>
           </div>
-          <h1 className="font-display text-2xl font-black tracking-tight">Join PLAYCAST TV</h1>
+          <div className="flex items-center gap-2">
+            <BrandCrest theme="christmas" size={28} />
+            <h1 className="font-display text-2xl font-black tracking-tight">Join PLAYCAST TV</h1>
+          </div>
         </div>
 
-        <form onSubmit={handleJoin} className="glass-dark rounded-3xl p-4 my-2 space-y-2.5">
+        <form onSubmit={handleJoin} className="glass-dark rounded-[1.75rem] p-3.5 my-2 space-y-2.5">
           {/* Live Expressive Avatar Preview */}
-          <div className="flex justify-center">
+          <div className="flex justify-center pt-0.5">
             <PlayerAvatar avatarId={avatarId} hatId={hatId} color={selectedColorHex} size={66} bounce />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] font-extrabold uppercase opacity-75">TV Room Code</label>
+              <label className="text-[10px] font-black uppercase tracking-wider opacity-75">TV Room Code</label>
               <input
                 data-testid="room-code-input"
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 4))}
                 placeholder="ABCD"
-                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/20 font-display font-black text-lg tracking-widest text-center uppercase text-amber-400 focus:outline-none focus:border-amber-400"
+                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-950/90 border border-white/20 font-display font-black text-lg tracking-widest text-center uppercase text-amber-400 focus:outline-none focus:border-amber-400"
               />
             </div>
             <div>
-              <label className="text-[10px] font-extrabold uppercase opacity-75">Your Name</label>
+              <label className="text-[10px] font-black uppercase tracking-wider opacity-75">Your Name</label>
               <input
                 data-testid="player-name-input"
                 value={name}
                 onChange={(e) => setName(e.target.value.slice(0, 14))}
                 placeholder="e.g. Alex"
-                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/20 font-bold text-sm focus:outline-none focus:border-sky-400"
+                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-950/90 border border-white/20 font-bold text-sm focus:outline-none focus:border-sky-400"
               />
             </div>
           </div>
 
-          {/* Character Picker */}
+          {/* Vector Character Portrait Picker */}
           <div>
-            <div className="text-[10px] font-extrabold uppercase opacity-75 mb-1">Pick Character</div>
+            <div className="text-[10px] font-black uppercase tracking-wider opacity-75 mb-1">Pick Character</div>
             <div className="grid grid-cols-5 gap-1.5">
               {AVATAR_OPTIONS.map((a) => (
                 <button
                   type="button"
                   key={a.id}
+                  aria-label={a.name}
                   onClick={() => {
                     setAvatarId(a.id);
                     vibrate(10);
                   }}
-                  className={`py-1.5 rounded-xl text-lg border transition ${
-                    avatarId === a.id ? 'bg-amber-400/25 border-amber-400 scale-105' : 'bg-white/5 border-white/10'
+                  className={`py-1 rounded-xl border transition flex items-center justify-center ${
+                    avatarId === a.id
+                      ? 'bg-amber-400/25 border-amber-400 scale-105 shadow-md'
+                      : 'bg-white/5 border-white/12 hover:bg-white/10'
                   }`}
                 >
-                  {a.emoji}
+                  <PlayerAvatar avatarId={a.id} hatId="none" color={selectedColorHex} size={32} />
                 </button>
               ))}
             </div>
@@ -287,7 +334,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           {/* Holiday Hat Picker */}
           <div>
-            <div className="text-[10px] font-extrabold uppercase opacity-75 mb-1">Holiday Hat</div>
+            <div className="text-[10px] font-black uppercase tracking-wider opacity-75 mb-1">Holiday Hat</div>
             <div className="grid grid-cols-4 gap-1.5">
               {HAT_OPTIONS.map((h) => (
                 <button
@@ -297,20 +344,25 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     setHatId(h.id);
                     vibrate(10);
                   }}
-                  className={`py-1 px-1 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 ${
-                    hatId === h.id ? 'bg-rose-500/35 border-rose-300' : 'bg-white/5 border-white/10'
+                  className={`py-1.5 px-1.5 rounded-xl text-[11px] font-extrabold border flex items-center justify-center gap-1 transition ${
+                    hatId === h.id
+                      ? 'bg-rose-500/35 border-rose-300 text-white shadow'
+                      : 'bg-white/6 border-white/12 text-slate-200'
                   }`}
                 >
-                  <span>{h.emoji}</span>
-                  <span className="truncate">{h.name.split(' ')[0]}</span>
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/60"
+                    style={{ backgroundColor: HAT_DOT_COLORS[h.id] ?? '#FACC15' }}
+                  />
+                  <span className="truncate">{HAT_SHORT_LABELS[h.id] ?? h.name.split(' ')[0]}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Color Swatches */}
+          {/* Controller Color Swatches */}
           <div>
-            <div className="text-[10px] font-extrabold uppercase opacity-75 mb-1">Controller Color</div>
+            <div className="text-[10px] font-black uppercase tracking-wider opacity-75 mb-1">Controller Color</div>
             <div className="flex justify-between gap-1.5">
               {PLAYER_COLORS.map((c) => (
                 <button
@@ -321,7 +373,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     vibrate(10);
                   }}
                   className={`w-8 h-8 rounded-full border-2 transition ${
-                    colorId === c.id ? 'border-white scale-110 ring-2 ring-amber-300' : 'border-transparent opacity-80'
+                    colorId === c.id
+                      ? 'border-white scale-110 ring-2 ring-amber-300 shadow-lg'
+                      : 'border-white/25 opacity-85'
                   }`}
                   style={{ backgroundColor: c.hex }}
                   aria-label={c.name}
@@ -341,13 +395,14 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
             onClick={() => {
               void requestMotionPermissionsFromGesture();
             }}
-            className="tactile-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-500 to-emerald-500 text-white font-display font-black text-lg shadow-2xl disabled:opacity-50"
+            className="tactile-btn btn-3d-primary w-full py-3.5 rounded-2xl text-white font-display font-black text-lg flex items-center justify-center gap-2 disabled:opacity-50"
           >
-            {joining ? 'Connecting…' : 'JOIN LIVING ROOM TV 🚀'}
+            <Rocket className="w-5 h-5" />
+            <span>{joining ? 'Connecting…' : 'JOIN LIVING ROOM TV'}</span>
           </button>
         </form>
 
-        <div className="text-center text-[11px] opacity-60">
+        <div className="text-center text-[11px] opacity-65 font-medium">
           Look at the TV screen for the 4-letter Room Code
         </div>
       </div>
@@ -369,8 +424,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     >
       {/* Persistent Top Controller Strip */}
       <div
-        className="px-4 py-2.5 flex items-center justify-between border-b border-white/15 shrink-0 relative"
-        style={{ background: `linear-gradient(90deg, ${joinedPlayer.colorDark}dd, #0F172Add)` }}
+        className="px-3.5 py-2.5 flex items-center justify-between border-b border-white/15 shrink-0 relative"
+        style={{ background: `linear-gradient(90deg, ${joinedPlayer.colorDark}e6, #0B1528ee)` }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <PlayerAvatar avatarId={joinedPlayer.avatarId} hatId={joinedPlayer.hatId} color={joinedPlayer.color} size={38} />
@@ -387,7 +442,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
         <div className="flex items-center gap-2 shrink-0 relative">
           {scorePop && (
-            <span className="absolute -left-14 top-0.5 px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 font-display font-black text-xs animate-bounce">
+            <span className="absolute -left-14 top-0.5 px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 font-display font-black text-xs animate-bounce shadow">
               {scorePop}
             </span>
           )}
@@ -398,13 +453,13 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               vibrate(12);
               setShowMotionLab(true);
             }}
-            className="px-2.5 py-1 rounded-xl bg-sky-500/25 border border-sky-300/40 text-[11px] font-extrabold flex items-center gap-1"
+            className="tactile-btn px-2.5 py-1 rounded-xl bg-sky-500/25 border border-sky-300/45 text-[11px] font-extrabold flex items-center gap-1"
             title="Calibrate Motion & Gyro"
           >
             <Smartphone className="w-3.5 h-3.5 text-sky-300" />
             <span>Gyro</span>
           </button>
-          <div className="px-3 py-1 rounded-xl bg-black/35 font-display font-black text-sm text-amber-300">
+          <div className="px-3 py-1 rounded-xl bg-black/40 border border-white/12 font-display font-black text-sm text-amber-300">
             {myScore} pts
           </div>
           {connected ? <Wifi className="w-4 h-4 text-emerald-400" /> : <WifiOff className="w-4 h-4 text-rose-400" />}
@@ -417,15 +472,15 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
         <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold text-center">{joinError}</div>
       )}
 
-      {/* 1. LOBBY PHONE SCREEN (Toys + VIP Couch Remote!) */}
+      {/* 1. LOBBY PHONE SCREEN (Toys + VIP Couch Remote) */}
       {room.phase === 'lobby' && (
         <div className="flex-1 flex flex-col p-4 gap-3 overflow-y-auto">
           {joinedPlayer.isVip && (
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/10">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/30 border border-white/12">
               <button
                 onClick={() => setVipPanel('remote')}
-                className={`py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
-                  vipPanel === 'remote' ? 'bg-amber-400 text-slate-950' : 'opacity-80'
+                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                  vipPanel === 'remote' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-80'
                 }`}
               >
                 <Crown className="w-3.5 h-3.5" />
@@ -433,8 +488,8 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               </button>
               <button
                 onClick={() => setVipPanel('toys')}
-                className={`py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
-                  vipPanel === 'toys' ? 'bg-amber-400 text-slate-950' : 'opacity-80'
+                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                  vipPanel === 'toys' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-80'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -445,36 +500,36 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           {(!joinedPlayer.isVip || vipPanel === 'toys') && (
             <div className="flex-1 flex flex-col justify-between gap-4">
-              <div className="glass-dark rounded-3xl p-5 text-center">
-                <div className="flex justify-center mb-2">
+              <div className="glass-dark rounded-[1.75rem] p-5 text-center">
+                <div className="flex justify-center mb-2.5">
                   <PlayerAvatar
                     avatarId={joinedPlayer.avatarId}
                     hatId={joinedPlayer.hatId}
                     color={joinedPlayer.color}
-                    size={76}
+                    size={80}
                     bounce
                   />
                 </div>
-                <h2 className="font-display text-2xl font-black">You&apos;re In! 🎉</h2>
-                <p className="text-xs opacity-80 mt-1">
+                <h2 className="font-display text-2xl font-black">You&apos;re In!</h2>
+                <p className="text-xs opacity-80 mt-1 leading-relaxed">
                   {joinedPlayer.isVip
-                    ? 'You are VIP 👑 — switch to VIP TV Remote above to start games from the couch!'
+                    ? 'You are VIP — switch to VIP TV Remote above to start games right from the couch!'
                     : 'Look at the TV — waiting for the host to start a game!'}
                 </p>
               </div>
 
               <div>
-                <div className="text-xs font-extrabold uppercase opacity-75 text-center mb-2">
-                  Tap to Toss onto the TV Screen!
+                <div className="text-[11px] font-black uppercase tracking-wider opacity-75 text-center mb-2">
+                  Tap to Toss onto the TV Screen
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   {(
                     [
-                      { kind: 'snowball', label: 'Throw Snowball', emoji: '❄️', cls: 'bg-sky-500/30 border-sky-300/40' },
-                      { kind: 'confetti', label: 'Pop Confetti', emoji: '🎉', cls: 'bg-rose-500/30 border-rose-300/40' },
-                      { kind: 'bell', label: 'Jingle Bell', emoji: '🔔', cls: 'bg-amber-500/30 border-amber-300/40' },
-                      { kind: 'star', label: 'Gold Star', emoji: '⭐', cls: 'bg-emerald-500/30 border-emerald-300/40' },
-                    ] as Array<{ kind: LobbyReactionEvent['kind']; label: string; emoji: string; cls: string }>
+                      { kind: 'snowball', label: 'Throw Snowball', cls: 'bg-sky-500/25 border-sky-300/40' },
+                      { kind: 'confetti', label: 'Pop Confetti', cls: 'bg-rose-500/25 border-rose-300/40' },
+                      { kind: 'bell', label: 'Jingle Bell', cls: 'bg-amber-500/25 border-amber-300/40' },
+                      { kind: 'star', label: 'Gold Star', cls: 'bg-emerald-500/25 border-emerald-300/40' },
+                    ] as Array<{ kind: LobbyReactionEvent['kind']; label: string; cls: string }>
                   ).map((btn) => (
                     <button
                       key={btn.kind}
@@ -482,9 +537,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                         vibrate(15);
                         getSocket().emit('player:lobby_reaction', { kind: btn.kind });
                       }}
-                      className={`tactile-btn py-5 rounded-2xl border font-display font-extrabold text-sm flex flex-col items-center gap-1 ${btn.cls}`}
+                      className={`tactile-btn py-4 rounded-2xl border font-display font-extrabold text-sm flex flex-col items-center gap-2 shadow-lg ${btn.cls}`}
                     >
-                      <span className="text-3xl">{btn.emoji}</span>
+                      <ReactionBadgeSvg kind={btn.kind} size={40} />
                       <span>{btn.label}</span>
                     </button>
                   ))}
@@ -499,7 +554,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 <span className="text-xs font-bold opacity-80">{room.players.length}/8 Players in Lobby</span>
                 <button
                   onClick={() => sendControl('control:add_bot')}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-500/30 border border-emerald-400/40 text-xs font-extrabold"
+                  className="tactile-btn px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/40 text-xs font-extrabold"
                 >
                   + Add AI Bot
                 </button>
@@ -507,30 +562,30 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
               <button
                 onClick={() => sendControl('control:start_board', { maxTurns: 5 })}
-                className="tactile-btn w-full p-4 rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 text-left flex items-center gap-3 shadow-xl"
+                className="tactile-btn btn-3d-primary w-full p-4 rounded-2xl text-left flex items-center gap-3.5"
               >
-                <Dice5 className="w-8 h-8 shrink-0" />
+                <Die3DSvg value={6} size={42} />
                 <div>
-                  <div className="font-display font-black text-base">🎄 Christmas Party Board (5 Turns)</div>
-                  <div className="text-xs opacity-90">Mario Party-style Star Trail!</div>
+                  <div className="font-display font-black text-base">Christmas Party Board (5 Turns)</div>
+                  <div className="text-xs opacity-90">Mario Party-style North Pole Star Trail!</div>
                 </div>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 {CUPS.map((cup) => (
                   <button
                     key={cup.id}
                     onClick={() => sendControl('control:start_cup', { cupId: cup.id })}
-                    className="tactile-btn p-3 rounded-2xl bg-white/10 border border-white/15 text-left"
+                    className="tactile-btn p-3 rounded-2xl glass-dark text-left flex items-center gap-2.5"
                   >
-                    <div className="text-xl">{cup.icon}</div>
-                    <div className="font-display font-extrabold text-xs mt-1">{cup.title}</div>
+                    <CupEmblemSvg cupId={cup.id} size={34} />
+                    <div className="font-display font-extrabold text-xs leading-tight">{cup.title}</div>
                   </button>
                 ))}
               </div>
 
-              <div className="text-xs font-extrabold uppercase opacity-75 pt-2 flex items-center gap-1.5">
-                <Gamepad2 className="w-4 h-4" />
+              <div className="text-xs font-black uppercase tracking-wider opacity-75 pt-2 flex items-center gap-1.5">
+                <Gamepad2 className="w-4 h-4 text-sky-400" />
                 <span>Quick-Launch Any of 20 Games</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -538,9 +593,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                   <button
                     key={g.id}
                     onClick={() => sendControl('control:start_game', { gameId: g.id as GameId })}
-                    className="tactile-btn p-2.5 rounded-xl bg-white/8 border border-white/12 flex items-center gap-2 text-left"
+                    className="tactile-btn p-2.5 rounded-xl bg-white/8 border border-white/14 flex items-center gap-2 text-left"
                   >
-                    <span className="text-xl">{g.icon}</span>
+                    <GameEmblem gameId={g.id} size={28} />
                     <span className="font-bold text-xs truncate">{g.title}</span>
                   </button>
                 ))}
@@ -553,39 +608,44 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       {/* 2. CUP INTRO PHONE REMOTE */}
       {room.phase === 'cup_intro' && (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
-          <Trophy className="w-16 h-16 text-amber-400 animate-bounce-soft" />
+          <div className="animate-bounce-soft">
+            <TrophyCrestSvg size={82} />
+          </div>
           <h2 className="font-display text-3xl font-black">{room.cup?.title}</h2>
-          <p className="text-sm opacity-80">5 epic games ahead — watch the TV!</p>
+          <p className="text-sm opacity-80">5 epic events ahead — watch the TV!</p>
           {joinedPlayer.isVip && (
             <button
               onClick={() => sendControl('control:continue')}
-              className="tactile-btn w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 font-display font-black text-xl shadow-xl"
+              className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl font-display font-black text-xl flex items-center justify-center gap-2"
             >
-              START EVENT #1 🚀
+              <Rocket className="w-5 h-5" />
+              <span>START EVENT #1</span>
             </button>
           )}
         </div>
       )}
 
-      {/* 3. CHRISTMAS BOARD MODE CONTROLLER (Dice Roll + Star Purchase!) */}
+      {/* 3. CHRISTMAS BOARD MODE CONTROLLER (Sculpted 3D Shake-to-Roll Die!) */}
       {room.phase === 'board' && room.board && (
         <div className="controller-surface flex-1 flex flex-col justify-between p-5 gap-4">
           <div className="glass-dark rounded-2xl p-4 flex items-center justify-around text-center">
             <div>
-              <div className="text-xs opacity-70 font-bold">STARS</div>
-              <div className="font-display font-black text-2xl text-amber-400">
-                ⭐ {room.board.players[joinedPlayer.id]?.stars ?? 0}
+              <div className="text-[11px] opacity-70 font-black tracking-wider">STARS</div>
+              <div className="font-display font-black text-2xl text-amber-400 flex items-center justify-center gap-1 mt-0.5">
+                <GoldStarSvg size={20} />
+                <span>{room.board.players[joinedPlayer.id]?.stars ?? 0}</span>
               </div>
             </div>
             <div>
-              <div className="text-xs opacity-70 font-bold">COINS</div>
-              <div className="font-display font-black text-2xl text-sky-400">
-                💰 {room.board.players[joinedPlayer.id]?.coins ?? 0}
+              <div className="text-[11px] opacity-70 font-black tracking-wider">COINS</div>
+              <div className="font-display font-black text-2xl text-sky-400 flex items-center justify-center gap-1 mt-0.5">
+                <GoldCoinSvg size={20} />
+                <span>{room.board.players[joinedPlayer.id]?.coins ?? 0}</span>
               </div>
             </div>
             <div>
-              <div className="text-xs opacity-70 font-bold">TURN</div>
-              <div className="font-display font-black text-2xl">
+              <div className="text-[11px] opacity-70 font-black tracking-wider">TURN</div>
+              <div className="font-display font-black text-2xl mt-0.5">
                 {room.board.turn}/{room.board.maxTurns}
               </div>
             </div>
@@ -593,7 +653,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           {room.board.subPhase === 'star_offer' && room.board.pendingStarBuyerId === joinedPlayer.id ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-4 text-center">
-              <div className="text-7xl animate-bounce-soft">⭐</div>
+              <div className="animate-bounce-soft">
+                <GoldStarSvg size={88} />
+              </div>
               <h2 className="font-display text-3xl font-black text-amber-300">BUY GOLDEN STAR?</h2>
               <p className="text-sm opacity-85">Costs {room.board.starCost} Coins!</p>
               <div className="grid grid-cols-2 gap-3 w-full">
@@ -602,13 +664,13 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     vibrate([25, 30, 50]);
                     getSocket().emit('board:star_decision', { buy: true });
                   }}
-                  className="tactile-btn py-5 rounded-2xl bg-amber-400 text-slate-950 font-display font-black text-xl"
+                  className="tactile-btn btn-3d-gold py-5 rounded-2xl font-display font-black text-xl"
                 >
-                  ⭐ YES! BUY!
+                  YES, BUY STAR!
                 </button>
                 <button
                   onClick={() => getSocket().emit('board:star_decision', { buy: false })}
-                  className="tactile-btn py-5 rounded-2xl bg-white/15 font-display font-bold text-lg"
+                  className="tactile-btn py-5 rounded-2xl bg-white/15 border border-white/20 font-display font-bold text-lg"
                 >
                   Save Coins
                 </button>
@@ -621,17 +683,20 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 vibrate([25, 25, 35]);
                 getSocket().emit('board:roll');
               }}
-              className="tactile-btn flex-1 rounded-[2rem] bg-gradient-to-br from-amber-300 via-amber-500 to-rose-500 text-slate-950 border-4 border-white font-display font-black text-3xl shadow-2xl flex flex-col items-center justify-center gap-3 animate-pulse p-5 text-center"
+              className="tactile-btn relative overflow-hidden flex-1 rounded-[2rem] bg-gradient-to-b from-amber-400 via-amber-500 to-orange-600 text-slate-950 border-2 border-amber-100 shadow-[0_8px_0_#9A3412,0_20px_44px_rgba(245,158,11,0.45)] font-display font-black text-3xl flex flex-col items-center justify-center gap-3 p-6 text-center"
             >
-              <span className="text-7xl">🎲</span>
-              <span>SHAKE PHONE TO ROLL!</span>
-              <span className="text-xs font-extrabold opacity-85">
-                {boardMotion.status === 'enabled' ? '📱 Shake like dice (or tap)' : 'Tap to roll the 3D die'}
+              <div className="w-36 h-36 rounded-full bg-white/25 border-2 border-white/50 flex items-center justify-center shadow-inner animate-bounce-soft">
+                <Die3DSvg value={6} size={92} className="drop-shadow-xl" />
+              </div>
+              <span className="drop-shadow-sm">SHAKE PHONE TO ROLL!</span>
+              <span className="text-xs font-black px-3.5 py-1.5 rounded-full bg-slate-950/15 inline-flex items-center gap-1.5">
+                <Dice5 className="w-4 h-4" />
+                <span>{boardMotion.status === 'enabled' ? 'Shake like dice (or tap)' : 'Tap to roll the 3D die'}</span>
               </span>
             </button>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 opacity-85">
-              <div className="text-6xl">🎄</div>
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 opacity-90">
+              <BrandCrest theme="christmas" size={76} />
               <div className="font-display text-2xl font-black">Watch the TV Board!</div>
               <p className="text-sm opacity-75">
                 {room.board.subPhase === 'pre_minigame'
@@ -657,10 +722,11 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
             const myEntry = room.lastGameResults?.entries.find((e) => e.playerId === joinedPlayer.id);
             const myMode = room.modeResults?.standings.find((s) => s.playerId === joinedPlayer.id);
             const rank = myMode?.rank ?? myEntry?.rank ?? 1;
-            const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '🎉';
             return (
               <>
-                <div className="text-7xl animate-bounce-soft">{medal}</div>
+                <div className="animate-bounce-soft">
+                  <MedalSvg rank={rank} size={88} />
+                </div>
                 <h2 className="font-display text-4xl font-black">Rank #{rank}!</h2>
                 <p className="text-base font-bold text-amber-300">
                   {myMode
@@ -675,23 +741,25 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
             <div className="w-full space-y-2.5 mt-2">
               <button
                 onClick={() => sendControl('control:continue')}
-                className="tactile-btn w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 font-display font-black text-xl shadow-xl"
+                className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl text-white font-display font-black text-xl"
               >
                 Continue →
               </button>
               {room.phase === 'game_results' && room.mode === 'quickplay' && (
                 <button
                   onClick={() => sendControl('control:replay')}
-                  className="tactile-btn w-full py-3.5 rounded-2xl bg-white/15 font-bold"
+                  className="tactile-btn w-full py-3.5 rounded-2xl bg-white/15 border border-white/20 font-bold flex items-center justify-center gap-2"
                 >
-                  🔁 Play Again
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Play Again</span>
                 </button>
               )}
               <button
                 onClick={() => sendControl('control:return_lobby')}
-                className="tactile-btn w-full py-3 rounded-2xl bg-white/10 text-sm font-bold"
+                className="tactile-btn w-full py-3 rounded-2xl bg-white/10 border border-white/15 text-sm font-bold flex items-center justify-center gap-2"
               >
-                🏠 Back to Lobby
+                <Home className="w-4 h-4" />
+                <span>Back to Lobby</span>
               </button>
             </div>
           ) : (

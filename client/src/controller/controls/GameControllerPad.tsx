@@ -1,10 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GAME_MAP } from '@shared/games';
 import type { GameSnapshot, PlayerInputPacket, PlayerProfile } from '@shared/types';
-import { Crosshair, Hand, Smartphone } from 'lucide-react';
+import { Crosshair, Flame, Hand, Music2, ShieldAlert, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
+import { GameEmblem } from '../../components/GameArtwork';
 import type { SwingProfile, SwingResult } from '../motionEngine';
 import { useMotionController, vibrate } from '../useMotion';
 import { VirtualJoystick } from './VirtualJoystick';
+import {
+  BowlingHardwareSvg,
+  CookieShapeSvg,
+  CookieToppingSvg,
+  FishingRodSvg,
+  GolfClubSvg,
+  MemoryBellSvg,
+  QuickDrawCrestSvg,
+  SluggerBatSvg,
+  TennisRacketSvg,
+  TugRopeSvg,
+  WiiWheelSvg,
+} from './WiiHardwareArt';
 
 interface GameControllerPadProps {
   player: PlayerProfile;
@@ -70,14 +84,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const [rhythmFlash, setRhythmFlash] = useState<number | null>(null);
   const [memFlash, setMemFlash] = useState<number | null>(null);
 
-  // Reset touch fallback cleanly on new game
   useEffect(() => {
     setTouchFallback(false);
     setHoldingGrip(false);
     setLastSwingFeedback('');
   }, [snapshot.gameId]);
 
-  // Smooth oscillating power bar (touch fallback Golf) + Bow draw tension
   useEffect(() => {
     if ((layout !== 'golf' || !touchFallback) && !drawingBow) return;
     const id = setInterval(() => {
@@ -115,7 +127,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
       const angle = Math.max(-0.45, Math.min(0.45, res.direction * 0.42));
       sendInput({ type: 'throw', power: res.power, angle, spin: effectiveSpin });
       showSwingFlash(
-        `🎳 ROLLED! ${Math.round(res.power * 100)}% Power · ${
+        `ROLLED! ${Math.round(res.power * 100)}% Power · ${
           effectiveSpin < -0.2 ? 'Left Hook' : effectiveSpin > 0.2 ? 'Right Hook' : 'Straight'
         }`
       );
@@ -125,33 +137,33 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
       sendInput({ type: 'swing', dir, lob: res.isLob });
       showSwingFlash(
         res.isLob
-          ? '🌈 HIGH LOB!'
+          ? 'HIGH LOB!'
           : res.kind === 'tennis_forehand'
-          ? `🎾 FOREHAND! ${Math.round(res.power * 100)}%`
-          : `🎾 BACKHAND! ${Math.round(res.power * 100)}%`
+          ? `FOREHAND! ${Math.round(res.power * 100)}%`
+          : `BACKHAND! ${Math.round(res.power * 100)}%`
       );
     } else if (layout === 'golf') {
       sendInput({ type: 'shoot', angle: golfAngle, power: res.power });
-      showSwingFlash(`⛳ SWING! ${Math.round(res.power * 100)}% Power`);
+      showSwingFlash(`SWING! ${Math.round(res.power * 100)}% Power`);
       setHoldingGrip(false);
     } else if (layout === 'swing') {
       sendInput({ type: 'swing' });
-      showSwingFlash(`⚾ BAT WHIP! ${Math.round(res.power * 100)}%`);
+      showSwingFlash(`BAT WHIP! ${Math.round(res.power * 100)}%`);
     } else if (layout === 'tug') {
       sendInput({ type: 'pull' });
-      showSwingFlash('🚀 YANK PULL!');
+      showSwingFlash('YANK PULL!');
     } else if (layout === 'fishing') {
       sendInput({ type: 'action' });
-      showSwingFlash('🎣 ROD MOTION!');
+      showSwingFlash('ROD MOTION!');
     } else if (layout === 'reflex') {
       sendInput({ type: 'draw' });
-      showSwingFlash('⚡ QUICK DRAW!');
+      showSwingFlash('QUICK DRAW!');
     } else if (layout === 'steer') {
       sendInput({ type: 'turbo' });
-      showSwingFlash('🔥 TURBO FLICK!');
+      showSwingFlash('TURBO BOOST!');
     } else if (layout === 'chimney') {
       sendInput({ type: 'drop' });
-      showSwingFlash('🎁 GIFT DROPPED!');
+      showSwingFlash('GIFT DROPPED!');
     }
   };
 
@@ -186,7 +198,6 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     }
   }, [snapshot.phase, snapshot.gameId]);
 
-  // Helper bar at bottom of all motion-first controllers
   const renderMotionFooter = () => (
     <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-bold">
       <div className="flex items-center gap-1.5">
@@ -195,13 +206,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             type="button"
             data-testid="enable-motion-inline-btn"
             onClick={motion.requestPermission}
-            className="px-3 py-1.5 rounded-xl bg-sky-500 text-white font-extrabold animate-pulse"
+            className="tactile-btn btn-3d-sky px-3 py-1.5 rounded-xl font-extrabold flex items-center gap-1.5 animate-pulse"
           >
-            📱 Tap to Enable Motion
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Enable Motion</span>
           </button>
         ) : (
-          <span className="px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center gap-1">
-            <Smartphone className="w-3.5 h-3.5" />
+          <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
             <span>{motion.sensorAlive ? 'Wii Motion Live' : 'Motion Ready'}</span>
           </span>
         )}
@@ -209,9 +221,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           type="button"
           data-testid="recenter-inline-btn"
           onClick={motion.recenter}
-          className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 flex items-center gap-1"
+          className="tactile-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center gap-1"
         >
-          <Crosshair className="w-3 h-3" />
+          <Crosshair className="w-3 h-3 text-sky-300" />
           <span>Zero</span>
         </button>
       </div>
@@ -223,7 +235,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           vibrate(10);
           setTouchFallback((v) => !v);
         }}
-        className="px-2.5 py-1 rounded-xl bg-white/8 border border-white/15 opacity-75 hover:opacity-100 flex items-center gap-1"
+        className="tactile-btn px-2.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 opacity-80 hover:opacity-100 flex items-center gap-1"
       >
         <Hand className="w-3 h-3" />
         <span>{touchFallback ? 'Wii Motion' : 'Touch Backup'}</span>
@@ -231,21 +243,32 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     </div>
   );
 
+  // ======================================================
+  // INTRO SPLASH ON PHONE
+  // ======================================================
   if (snapshot.phase === 'intro') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-4">
-        <div className="text-7xl animate-bounce-soft">{def.icon}</div>
-        <h2 className="font-display text-3xl font-black">{def.title}</h2>
-        <p className="text-sm opacity-85 max-w-xs font-medium">{def.controlsSummary}</p>
-        <div className="px-6 py-3 rounded-2xl bg-amber-400 text-slate-950 font-display font-black text-xl">
+        <div
+          className="w-28 h-28 rounded-[2rem] flex items-center justify-center shadow-2xl border border-white/30 animate-bounce-soft"
+          style={{
+            background: `radial-gradient(circle at 30% 25%, ${def.accentColor}55, rgba(15,23,42,0.85))`,
+          }}
+        >
+          <GameEmblem gameId={snapshot.gameId} size={86} />
+        </div>
+        <h2 className="font-display text-3xl font-black tracking-tight">{def.title}</h2>
+        <p className="text-sm opacity-85 max-w-xs font-medium leading-relaxed">{def.controlsSummary}</p>
+        <div className="px-6 py-3 rounded-2xl btn-3d-gold !transform-none font-display font-black text-xl">
           Starting in {Math.max(1, Math.ceil(snapshot.introRemaining))}…
         </div>
         {wantsMotion && motion.status === 'prompt' && (
           <button
             onClick={motion.requestPermission}
-            className="tactile-btn px-5 py-3 rounded-2xl bg-sky-500 text-white font-display font-black text-sm shadow-lg animate-pulse"
+            className="tactile-btn btn-3d-sky px-5 py-3 rounded-2xl font-display font-black text-sm flex items-center gap-2 animate-pulse"
           >
-            📱 Enable Wii Motion &amp; Gyro!
+            <Smartphone className="w-4 h-4" />
+            <span>Enable Wii Motion &amp; Gyro</span>
           </button>
         )}
       </div>
@@ -253,40 +276,41 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 1. WII SPORTS BOWLING — MOTION-FIRST (Hold Grip & Swing Forward!)
+  // 1. WII SPORTS BOWLING — MOTION-FIRST HARDWARE GRIP
   // ======================================================
   if (layout === 'bowling') {
     const lanes = (snapshot.state.lanes as Array<Record<string, unknown>>) || [];
     const myLane = lanes.find((l) => l.playerId === player.id);
-    const pins = (myLane?.pins as Array<{ standing: boolean }>) || [];
+    const pins = (myLane?.pins as Array<{ id?: number; standing: boolean }>) || [];
     const standingPins = pins.filter((p) => p.standing).length;
     const isRolling = Boolean((myLane?.ball as { active?: boolean } | undefined)?.active);
     const isDone = Boolean(myLane?.done);
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        {/* Live Frame + Mini 10-Pin Rack + Lane Position Indicator */}
-        <div className="bg-white/10 rounded-2xl p-3 border border-white/15 space-y-2">
-          <div className="flex items-center justify-between text-xs font-extrabold">
+        {/* Live Frame + 10-Pin Rack + Lane Aim Bar */}
+        <div className="glass-dark rounded-2xl p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs font-black tracking-wide">
             <span className="text-amber-300">
               FRAME {String(myLane?.frame ?? 1)}/4 · BALL {String(myLane?.ballInFrame ?? 1)}
             </span>
-            <span className="text-sky-300">🎳 {standingPins} Pins Up</span>
+            <span className="text-sky-300">{standingPins} PINS STANDING</span>
           </div>
 
-          {/* Live 10-Pin Triangle Diagram so players see exact spare pins right on their phone! */}
           {!touchFallback && pins.length > 0 && (
-            <div className="flex flex-col items-center gap-0.5 py-0.5">
+            <div className="flex flex-col items-center gap-1 py-0.5">
               {[[7, 8, 9, 10], [4, 5, 6], [2, 3], [1]].map((row, rIdx) => (
-                <div key={rIdx} className="flex items-center gap-2">
+                <div key={rIdx} className="flex items-center gap-2.5">
                   {row.map((pinId) => {
-                    const pObj = (pins as Array<{ id?: number; standing: boolean }>).find((x) => x.id === pinId);
+                    const pObj = pins.find((x) => x.id === pinId);
                     const up = Boolean(pObj?.standing);
                     return (
                       <span
                         key={pinId}
-                        className={`w-2.5 h-2.5 rounded-full border transition ${
-                          up ? 'bg-white border-rose-400 shadow' : 'bg-white/10 border-white/15 scale-75'
+                        className={`w-3 h-3 rounded-full border-2 transition ${
+                          up
+                            ? 'bg-white border-rose-500 shadow-[0_0_8px_rgba(255,255,255,0.6)]'
+                            : 'bg-white/10 border-white/15 scale-75'
                         }`}
                       />
                     );
@@ -296,10 +320,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             </div>
           )}
 
-          {/* Visual Lane Aim Bar */}
-          <div className="relative h-3 rounded-full bg-slate-900 border border-white/20 overflow-hidden">
+          {/* Lane Rail Alignment Indicator */}
+          <div className="relative h-3.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden shadow-inner">
+            <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
             <div
-              className="absolute top-0 bottom-0 w-6 -ml-3 rounded-full bg-amber-400 shadow"
+              className="absolute top-0.5 bottom-0.5 w-7 -ml-3.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 shadow-[0_0_10px_#FACC15]"
               style={{ left: `${50 + bowlAim * 65}%` }}
             />
           </div>
@@ -322,9 +347,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               />
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'left', label: '↩ Left Hook', val: -0.75 },
-                  { id: 'straight', label: '⬆ Straight', val: 0 },
-                  { id: 'right', label: 'Right Hook ↪', val: 0.75 },
+                  { id: 'left', label: 'Left Hook', val: -0.75 },
+                  { id: 'straight', label: 'Straight', val: 0 },
+                  { id: 'right', label: 'Right Hook', val: 0.75 },
                 ].map((s) => (
                   <button
                     key={s.id}
@@ -335,7 +360,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                       vibrate(12);
                     }}
                     className={`py-1.5 rounded-xl text-xs font-extrabold border ${
-                      bowlSpin === s.val ? 'bg-amber-400 text-slate-950 border-yellow-200' : 'bg-white/10 border-white/15'
+                      bowlSpin === s.val ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/15'
                     }`}
                   >
                     {s.label}
@@ -346,7 +371,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           )}
         </div>
 
-        {/* Center Wii Motion Bowling Grip OR Touch Swipe Fallback */}
+        {/* Center Wii Motion Bowling Hardware Grip OR Touch Swipe Fallback */}
         {!touchFallback ? (
           <div
             data-testid="bowling-motion-grip"
@@ -357,36 +382,29 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             }}
             onPointerUp={() => setHoldingGrip(false)}
             onPointerCancel={() => setHoldingGrip(false)}
-            className={`flex-1 rounded-[2rem] border-4 flex flex-col items-center justify-center text-center p-6 transition shadow-2xl ${
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition ${
               isDone
-                ? 'bg-emerald-500/20 border-emerald-300/60'
+                ? 'bg-emerald-950/60 border-emerald-400/60'
                 : isRolling
-                ? 'bg-sky-500/20 border-sky-300/60'
+                ? 'bg-sky-950/60 border-sky-400/60'
                 : holdingGrip
-                ? 'bg-gradient-to-b from-amber-400/35 via-orange-500/30 to-rose-600/40 border-amber-300 scale-[0.98]'
-                : 'bg-gradient-to-b from-slate-800/80 to-slate-900/90 border-white/25'
+                ? 'bg-gradient-to-b from-amber-500/35 via-orange-600/30 to-rose-700/40 border-amber-300 scale-[0.985] shadow-[0_0_32px_rgba(251,191,36,0.35)]'
+                : 'wii-chassis border-white/22'
             }`}
           >
-            {/* Live Swing Velocity Ring */}
-            <div className="relative w-36 h-36 rounded-full border-4 border-white/20 flex items-center justify-center mb-3">
-              <div
-                className="absolute inset-0 rounded-full border-4 border-amber-400 transition-transform duration-75"
-                style={{ transform: `scale(${0.65 + motion.liveIntensity * 0.55})`, opacity: 0.35 + motion.liveIntensity * 0.65 }}
-              />
-              <span className="text-6xl">🎳</span>
-            </div>
-            <div className="font-display text-2xl font-black">
+            <BowlingHardwareSvg active={holdingGrip} intensity={motion.liveIntensity} color={player.color} />
+            <div className="font-display text-2xl font-black mt-2 tracking-tight">
               {isDone
-                ? 'ALL 4 FRAMES DONE! 🏆'
+                ? 'ALL 4 FRAMES COMPLETE!'
                 : isRolling
                 ? 'ROLLING DOWN ALLEY…'
                 : holdingGrip
-                ? 'SWING ARM FORWARD NOW!!'
+                ? 'SWING ARM FORWARD NOW!'
                 : 'HOLD & SWING TO BOWL'}
             </div>
-            <p className="text-xs opacity-85 mt-1.5 max-w-xs">
+            <p className="text-xs opacity-85 mt-1.5 max-w-xs font-medium">
               {lastSwingFeedback ||
-                (myLane?.banner ? String(myLane.banner) : 'Tilt phone left/right to aim · Twist wrist on swing for curved hook!')}
+                (myLane?.banner ? String(myLane.banner) : 'Tilt phone to aim · Twist wrist on release for curved hook!')}
             </p>
           </div>
         ) : (
@@ -407,11 +425,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               vibrate(30);
               sendInput({ type: 'throw', power, angle, spin: bowlSpin });
             }}
-            className="flex-1 rounded-3xl bg-gradient-to-b from-amber-500/25 via-orange-500/20 to-rose-600/30 border-2 border-dashed border-amber-300/60 flex flex-col items-center justify-center text-center p-5"
+            className="flex-1 rounded-[2rem] wii-chassis border-2 border-dashed border-amber-300/65 flex flex-col items-center justify-center text-center p-5"
           >
-            <div className="text-5xl mb-2">🎳</div>
-            <div className="font-display text-2xl font-black">SWIPE UP TO BOWL!</div>
-            <p className="text-xs opacity-80 mt-1">Touch Backup Mode</p>
+            <BowlingHardwareSvg active intensity={0.4} color={player.color} />
+            <div className="font-display text-2xl font-black mt-2">SWIPE UP TO BOWL!</div>
+            <p className="text-xs opacity-75 mt-1">Touch Backup Mode</p>
           </div>
         )}
 
@@ -421,45 +439,45 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 2. WII SPORTS TENNIS — PURE MOTION RACKET!
+  // 2. WII SPORTS TENNIS — PURE MOTION RACKET
   // ======================================================
   if (layout === 'tennis') {
     const ball = snapshot.state.ball as { targetPlayerId?: string; inWindow?: boolean; sweetSpot?: boolean } | undefined;
     const players = (snapshot.state.players as Array<Record<string, unknown>>) || [];
     const me = players.find((p) => p.playerId === player.id);
-    const myTeam = Number(me?.side ?? 0) === 0 ? 'TEAM A (NEAR COURT) 🔴' : 'TEAM B (FAR COURT) 🔵';
+    const isNear = Number(me?.side ?? 0) === 0;
     const isMyBall = ball?.targetPlayerId === player.id;
     const isSweet = isMyBall && Boolean(ball?.sweetSpot);
     const isHot = isMyBall && Boolean(ball?.inWindow);
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        <div className="text-center text-xs font-extrabold py-1.5 px-3 rounded-xl bg-white/10 border border-white/15">
-          {myTeam}
+        <div className="flex items-center justify-center gap-2 text-xs font-black py-2 px-3 rounded-xl glass-dark">
+          <span className={`w-2.5 h-2.5 rounded-full ${isNear ? 'bg-rose-500' : 'bg-sky-400'}`} />
+          <span>{isNear ? 'TEAM A · NEAR COURT' : 'TEAM B · FAR COURT'}</span>
         </div>
 
         {!touchFallback ? (
           <div
             data-testid="tennis-motion-racket"
-            className={`flex-1 rounded-[2rem] border-4 flex flex-col items-center justify-center text-center p-6 shadow-2xl transition ${
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
               isSweet
-                ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 text-slate-950 border-white animate-pulse'
+                ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 text-slate-950 border-white animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
                 : isHot
-                ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 border-white'
+                ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 border-white shadow-[0_0_32px_rgba(16,185,129,0.45)]'
                 : isMyBall
-                ? 'bg-gradient-to-br from-emerald-700 to-teal-900 text-white border-emerald-300'
-                : 'bg-gradient-to-b from-slate-800/80 to-slate-900/90 text-white border-white/20'
+                ? 'bg-gradient-to-b from-emerald-900/90 to-slate-950 text-white border-emerald-400/70'
+                : 'wii-chassis text-white border-white/22'
             }`}
           >
-            {/* Dynamic Tennis Racket Graphic Rotating with Live Wrist Roll! */}
             <div
-              className="mb-3 transition-transform duration-75"
-              style={{ transform: `rotate(${motion.liveTilt.rawRollDeg * 0.8}deg) scale(${1 + motion.liveIntensity * 0.28})` }}
+              className="mb-2 transition-transform duration-75"
+              style={{ transform: `rotate(${motion.liveTilt.rawRollDeg * 0.8}deg) scale(${1 + motion.liveIntensity * 0.24})` }}
             >
-              <span className="text-7xl drop-shadow-xl">🎾</span>
+              <TennisRacketSvg hot={isSweet || isHot} />
             </div>
-            <div className="font-display text-3xl font-black">
-              {isSweet ? 'SWING RACKET NOW!! 🔥' : isHot ? 'SWING NOW!!' : isMyBall ? 'BALL INCOMING…' : 'HOLD LIKE A RACKET'}
+            <div className="font-display text-3xl font-black tracking-tight">
+              {isSweet ? 'SWING RACKET NOW!' : isHot ? 'SWING NOW!' : isMyBall ? 'BALL INCOMING…' : 'HOLD LIKE A RACKET'}
             </div>
             <p className="text-xs font-bold opacity-85 mt-2 max-w-xs">
               {lastSwingFeedback ||
@@ -467,8 +485,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                   ? String(me.lastCallout)
                   : 'Swing Forehand (Right) · Backhand (Left) · Flick Up for High Lob!')}
             </p>
-            {/* Live Swing Arc Bar */}
-            <div className="w-48 h-2.5 rounded-full bg-black/30 overflow-hidden mt-4 border border-white/25">
+            <div className="w-48 h-2.5 rounded-full bg-black/35 overflow-hidden mt-4 border border-white/25">
               <div
                 className="h-full bg-white transition-all duration-75"
                 style={{ width: `${Math.round(motion.liveIntensity * 100)}%` }}
@@ -479,9 +496,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <div className="flex-1 flex flex-col gap-3">
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: 'left', label: '↖ CROSS LEFT', val: -0.9 },
-                { id: 'center', label: '⬆ CENTER', val: 0 },
-                { id: 'right', label: 'CROSS RIGHT ↗', val: 0.9 },
+                { id: 'left', label: 'CROSS LEFT', val: -0.9 },
+                { id: 'center', label: 'CENTER', val: 0 },
+                { id: 'right', label: 'CROSS RIGHT', val: 0.9 },
               ].map((d) => (
                 <button
                   key={d.id}
@@ -490,8 +507,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                     setTennisDir(d.val);
                     vibrate(10);
                   }}
-                  className={`py-3 rounded-2xl text-xs font-extrabold border ${
-                    tennisDir === d.val ? 'bg-emerald-400 text-slate-950 border-white' : 'bg-white/10 border-white/15'
+                  className={`py-3 rounded-2xl text-xs font-black border ${
+                    tennisDir === d.val ? 'btn-3d-emerald !transform-none !shadow' : 'bg-white/10 border-white/15'
                   }`}
                 >
                   {d.label}
@@ -504,16 +521,17 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 vibrate(isSweet ? [20, 20, 40] : 18);
                 sendInput({ type: 'swing', dir: tennisDir });
               }}
-              className="tactile-btn flex-1 rounded-3xl border-4 bg-emerald-500 text-slate-950 border-white font-display text-3xl font-black"
+              className="tactile-btn btn-3d-emerald flex-1 rounded-3xl font-display text-3xl font-black flex flex-col items-center justify-center gap-2"
             >
-              🎾 SWING!
+              <TennisRacketSvg hot />
+              <span>SWING!</span>
             </button>
             <button
               data-testid="tennis-lob-btn"
               onPointerDown={() => sendInput({ type: 'swing', dir: tennisDir, lob: true })}
-              className="tactile-btn py-3 rounded-2xl bg-sky-500/30 border border-sky-300/40 font-display font-extrabold text-sm"
+              className="tactile-btn btn-3d-sky py-3.5 rounded-2xl font-display font-black text-sm"
             >
-              🌈 HIGH LOB
+              HIGH LOB SHOT
             </button>
           </div>
         )}
@@ -542,8 +560,10 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold gap-2">
-          <span>ROUND {String(snapshot.state.round ?? 1)}/3 · {'🏹'.repeat(Math.max(0, arrowsLeft)) || 'Done'}</span>
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl glass-dark text-xs font-extrabold gap-2">
+          <span>
+            R{String(snapshot.state.round ?? 1)}/3 · {arrowsLeft} Arrows
+          </span>
           <button
             type="button"
             onClick={() => {
@@ -552,14 +572,18 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               if (next) motion.recenter();
               vibrate(12);
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border ${
-              archeryGyroOn ? 'bg-amber-400 text-slate-950 border-white' : 'bg-white/10 border-white/20'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-black border flex items-center gap-1 ${
+              archeryGyroOn ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/20'
             }`}
           >
-            {archeryGyroOn ? '🎯 Gyro Scope ON' : '✋ Touch Drag'}
+            <Target className="w-3 h-3" />
+            <span>{archeryGyroOn ? 'Gyro Scope' : 'Touch Drag'}</span>
           </button>
-          <span className="text-sky-300">
-            WIND {wind.x >= 0 ? '→' : '←'} {Math.round(Math.abs(wind.x) * 100)}
+          <span className="text-sky-300 inline-flex items-center gap-1">
+            <Wind className="w-3.5 h-3.5" />
+            <span>
+              {wind.x >= 0 ? '→' : '←'} {Math.round(Math.abs(wind.x) * 100)}
+            </span>
           </span>
         </div>
 
@@ -576,18 +600,26 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           onPointerUp={(e) => {
             if (archeryPointerRef.current === e.pointerId) archeryPointerRef.current = null;
           }}
-          className="relative flex-1 rounded-3xl bg-sky-950/70 border-2 border-sky-400/40 overflow-hidden flex items-center justify-center"
+          className="relative flex-1 rounded-[2rem] wii-chassis border-2 border-sky-400/45 overflow-hidden flex items-center justify-center"
         >
-          <div className="text-xs font-bold opacity-60 pointer-events-none text-center px-4">
+          {/* Decorative target concentric optical scope rings */}
+          <div className="w-44 h-44 rounded-full border border-sky-300/15 pointer-events-none flex items-center justify-center">
+            <div className="w-24 h-24 rounded-full border border-sky-300/20" />
+          </div>
+          <div className="absolute bottom-3 text-[11px] font-bold opacity-65 pointer-events-none text-center px-4">
             {archeryGyroOn ? 'TILT PHONE LIKE A BOW SCOPE TO AIM (OR DRAG)' : 'DRAG TO AIM CROSSHAIR ON TV'}
           </div>
           <div
-            className="absolute w-10 h-10 -ml-5 -mt-5 rounded-full border-4 border-amber-400 pointer-events-none"
+            className="absolute w-11 h-11 -ml-5.5 -mt-5.5 rounded-full border-4 border-amber-400 shadow-[0_0_16px_rgba(250,204,21,0.75)] pointer-events-none flex items-center justify-center"
             style={{
               left: `${(archeryAim.x + 1) * 50}%`,
               top: `${(archeryAim.y + 1) * 50}%`,
+              marginLeft: -22,
+              marginTop: -22,
             }}
-          />
+          >
+            <div className="w-2 h-2 rounded-full bg-rose-500" />
+          </div>
         </div>
 
         <button
@@ -605,20 +637,20 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             vibrate(30);
             sendInput({ type: 'shoot', x: archeryAim.x, y: archeryAim.y, tension: t });
           }}
-          className="tactile-btn py-5 rounded-3xl bg-gradient-to-r from-amber-400 to-rose-500 text-slate-950 font-display text-2xl font-black shadow-xl disabled:opacity-40"
+          className="tactile-btn btn-3d-gold py-5 rounded-3xl font-display text-2xl font-black disabled:opacity-40"
         >
           {arrowsLeft <= 0
-            ? 'ARROWS FIRED! WATCH TV 🎯'
+            ? 'ARROWS FIRED — WATCH TV!'
             : drawingBow
-            ? `🏹 RELEASE TO FIRE! (${Math.round(bowTension * 100)}%)`
-            : '🏹 HOLD & RELEASE BOWSTRING'}
+            ? `RELEASE TO FIRE! (${Math.round(bowTension * 100)}%)`
+            : 'HOLD & RELEASE BOWSTRING'}
         </button>
       </div>
     );
   }
 
   // ======================================================
-  // 4. WII GOLF — PURE MOTION CLUB SWING!
+  // 4. WII GOLF — PURE MOTION CLUB SWING
   // ======================================================
   if (layout === 'golf') {
     const golfers = (snapshot.state.golfers as Array<Record<string, unknown>>) || [];
@@ -627,11 +659,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        <div className="bg-white/10 rounded-2xl p-3 border border-white/15">
-          <div className="flex justify-between text-xs font-extrabold mb-1.5">
-            <span>◀ AIM ANGLE</span>
+        <div className="glass-dark rounded-2xl p-3">
+          <div className="flex justify-between text-xs font-black mb-1.5">
+            <span>AIM LEFT</span>
             <span className="text-emerald-300">{Math.round((golfAngle * 180) / Math.PI)}°</span>
-            <span>RIGHT ▶</span>
+            <span>AIM RIGHT</span>
           </div>
           {touchFallback ? (
             <input
@@ -650,9 +682,10 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               className="w-full accent-emerald-400 h-3"
             />
           ) : (
-            <div className="relative h-3 rounded-full bg-slate-900 border border-white/20 overflow-hidden">
+            <div className="relative h-3.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden">
+              <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/20" />
               <div
-                className="absolute top-0 bottom-0 w-6 -ml-3 rounded-full bg-emerald-400"
+                className="absolute top-0.5 bottom-0.5 w-7 -ml-3.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34D399]"
                 style={{ left: `${50 + golfAngle * 65}%` }}
               />
             </div>
@@ -670,26 +703,26 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             }}
             onPointerUp={() => setHoldingGrip(false)}
             onPointerCancel={() => setHoldingGrip(false)}
-            className={`flex-1 rounded-[2rem] border-4 flex flex-col items-center justify-center text-center p-6 shadow-2xl transition ${
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
               shotTaken
-                ? 'bg-emerald-500/20 border-emerald-300/60'
+                ? 'bg-emerald-950/60 border-emerald-400/60'
                 : holdingGrip
-                ? 'bg-gradient-to-b from-emerald-500/35 to-teal-700/45 border-emerald-300'
-                : 'bg-gradient-to-b from-slate-800/80 to-slate-900/90 border-white/25'
+                ? 'bg-gradient-to-b from-emerald-500/35 to-teal-800/45 border-emerald-300 shadow-[0_0_30px_rgba(16,185,129,0.35)]'
+                : 'wii-chassis border-white/22'
             }`}
           >
-            <div className="text-7xl mb-3">⛳</div>
-            <div className="font-display text-2xl font-black">
+            <GolfClubSvg active={holdingGrip} />
+            <div className="font-display text-2xl font-black mt-2">
               {shotTaken
-                ? String(me?.callout || 'BALL IN FLIGHT! ⛳')
+                ? String(me?.callout || 'BALL IN FLIGHT!')
                 : holdingGrip
-                ? 'SWING CLUB SMOOTHLY!!'
+                ? 'SWING CLUB SMOOTHLY!'
                 : 'HOLD & SWING LIKE A GOLF CLUB'}
             </div>
             <p className="text-xs opacity-80 mt-2 max-w-xs">
               {lastSwingFeedback || 'Tilt phone to aim · Gentle swing = chip · Fast swing = full drive!'}
             </p>
-            <div className="w-52 h-3 rounded-full bg-black/35 overflow-hidden mt-4 border border-white/25">
+            <div className="w-52 h-3 rounded-full bg-black/40 overflow-hidden mt-4 border border-white/25">
               <div
                 className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75"
                 style={{ width: `${Math.round(motion.liveIntensity * 100)}%` }}
@@ -698,12 +731,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           </div>
         ) : (
           <div className="flex-1 flex flex-col gap-3">
-            <div className="bg-white/10 rounded-2xl p-3 border border-white/15">
+            <div className="glass-dark rounded-2xl p-3">
               <div className="flex justify-between text-xs font-extrabold mb-1.5">
                 <span>POWER METER</span>
                 <span className="text-emerald-300">{Math.round(golfPower * 100)}%</span>
               </div>
-              <div className="relative w-full h-6 rounded-full bg-slate-900 overflow-hidden border border-white/25">
+              <div className="relative w-full h-6 rounded-full bg-slate-950 overflow-hidden border border-white/25">
                 <div className="absolute top-0 bottom-0 left-[62%] w-[22%] bg-emerald-400/35 border-x-2 border-emerald-300" />
                 <div className="h-full bg-emerald-400" style={{ width: `${golfPower * 100}%` }} />
               </div>
@@ -715,9 +748,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 vibrate(35);
                 sendInput({ type: 'shoot', angle: golfAngle, power: golfPower });
               }}
-              className="tactile-btn flex-1 rounded-3xl bg-emerald-400 text-slate-950 border-4 border-white font-display text-3xl font-black disabled:opacity-45"
+              className="tactile-btn btn-3d-emerald flex-1 rounded-3xl font-display text-3xl font-black disabled:opacity-45"
             >
-              {shotTaken ? 'BALL IN FLIGHT!' : `⛳ TEE OFF (${Math.round(golfPower * 100)}%)`}
+              {shotTaken ? 'BALL IN FLIGHT!' : `TEE OFF (${Math.round(golfPower * 100)}%)`}
             </button>
           </div>
         )}
@@ -728,7 +761,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 5. JOYSTICK + ACTION ARENA PAD (5 MARIO PARTY ARENA GAMES)
+  // 5. JOYSTICK + SCULPTED ARCADE ACTION DOME (5 ARENA GAMES)
   // ======================================================
   if (layout === 'joystick_action') {
     const safeMeta =
@@ -744,20 +777,21 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     return (
       <div
         className={`controller-surface flex-1 flex flex-col justify-between p-4 gap-3 transition-colors ${
-          hasBomb ? 'bg-rose-900/60' : ''
+          hasBomb ? 'bg-rose-950/70' : ''
         }`}
       >
         {safeMeta && (
           <div
-            className="py-2.5 px-4 rounded-2xl text-center font-display font-black text-lg text-white shadow-lg border-2 border-white/60"
+            className="py-2.5 px-4 rounded-2xl text-center font-display font-black text-lg text-white shadow-xl border-2 border-white/75"
             style={{ backgroundColor: safeMeta.hex }}
           >
-            SAFE TILE: {safeMeta.icon} {safeMeta.label}
+            SAFE TILE: {safeMeta.label}
           </div>
         )}
         {hasBomb && (
-          <div className="py-2.5 px-4 rounded-2xl bg-rose-600 text-center font-display font-black text-lg animate-pulse border-2 border-yellow-300">
-            💣 YOU HAVE THE BOMB! TAG SOMEONE!!
+          <div className="py-2.5 px-4 rounded-2xl bg-rose-600 text-center font-display font-black text-lg animate-pulse border-2 border-yellow-300 flex items-center justify-center gap-2">
+            <ShieldAlert className="w-5 h-5" />
+            <span>YOU HAVE THE BOMB — TAG SOMEONE!</span>
           </div>
         )}
 
@@ -774,9 +808,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               vibrate(25);
               sendInput({ type: 'action' });
             }}
-            className="tactile-btn w-44 h-44 rounded-full bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white font-display font-black text-2xl shadow-2xl border-4 border-white/80 flex flex-col items-center justify-center"
+            className="tactile-btn btn-3d-primary w-44 h-44 rounded-full text-white font-display font-black text-2xl flex flex-col items-center justify-center gap-1.5"
           >
-            <span className="text-4xl mb-1">{def.icon}</span>
+            <GameEmblem gameId={snapshot.gameId} size={56} />
             <span>{def.actionLabel || 'ACTION'}</span>
           </button>
         </div>
@@ -785,19 +819,19 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 6. RHYTHM 3-LANE STAGE PADS
+  // 6. RHYTHM 3-LANE CRYSTALLINE STAGE PADS
   // ======================================================
   if (layout === 'rhythm') {
     const dancers = (snapshot.state.dancers as Array<Record<string, unknown>>) || [];
     const me = dancers.find((d) => d.playerId === player.id);
     const pads = [
-      { lane: 0, label: 'LEFT', bg: 'from-rose-500 to-red-600' },
-      { lane: 1, label: 'CENTER', bg: 'from-amber-400 to-orange-500' },
-      { lane: 2, label: 'RIGHT', bg: 'from-sky-400 to-blue-600' },
+      { lane: 0, label: 'LEFT', bg: 'from-rose-500 to-red-700', lip: '#881337' },
+      { lane: 1, label: 'CENTER', bg: 'from-amber-400 to-orange-600', lip: '#9A3412' },
+      { lane: 2, label: 'RIGHT', bg: 'from-sky-400 to-blue-700', lip: '#1E3A8A' },
     ];
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
-        <div className="flex items-center justify-between px-4 py-2 rounded-2xl bg-white/10 border border-white/15 font-display font-black text-sm">
+        <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl glass-dark font-display font-black text-sm">
           <span>COMBO: {Number(me?.combo ?? 0)}x</span>
           <span className="text-amber-300">{String(me?.lastJudge || 'HIT ON THE LINE!')}</span>
         </div>
@@ -812,11 +846,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 setTimeout(() => setRhythmFlash((cur) => (cur === p.lane ? null : cur)), 140);
                 sendInput({ type: 'lane', lane: p.lane });
               }}
-              className={`tactile-btn rounded-3xl bg-gradient-to-b ${p.bg} text-white font-display font-black text-xl shadow-2xl border-4 flex flex-col items-center justify-center gap-2 ${
-                rhythmFlash === p.lane ? 'border-yellow-200 brightness-125 scale-95' : 'border-white/50'
+              style={{ boxShadow: `0 6px 0 ${p.lip}, inset 0 2px 2px rgba(255,255,255,0.45)` }}
+              className={`tactile-btn rounded-3xl bg-gradient-to-b ${p.bg} text-white font-display font-black text-xl border-2 flex flex-col items-center justify-center gap-3 ${
+                rhythmFlash === p.lane ? 'border-yellow-200 brightness-125 scale-95' : 'border-white/55'
               }`}
             >
-              <span className="text-4xl">🎵</span>
+              <Music2 className="w-11 h-11 drop-shadow" />
               <span>{p.label}</span>
             </button>
           ))}
@@ -833,25 +868,25 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     const players = (snapshot.state.players as Array<Record<string, unknown>>) || [];
     const me = players.find((p) => p.playerId === player.id);
     const bells = [
-      { pad: 0, label: 'RED STAR', icon: '★', cls: 'bg-red-500 border-red-200' },
-      { pad: 1, label: 'BLUE BELL', icon: '🔔', cls: 'bg-blue-600 border-blue-200' },
-      { pad: 2, label: 'GREEN TREE', icon: '🎄', cls: 'bg-emerald-500 border-emerald-200' },
-      { pad: 3, label: 'GOLD DRUM', icon: '🥁', cls: 'bg-amber-500 border-yellow-200' },
+      { pad: 0, label: 'RED STAR', cls: 'from-rose-500 to-red-700 border-red-200', lip: '#881337' },
+      { pad: 1, label: 'BLUE BELL', cls: 'from-sky-500 to-blue-700 border-blue-200', lip: '#1E3A8A' },
+      { pad: 2, label: 'GREEN TREE', cls: 'from-emerald-500 to-green-700 border-emerald-200', lip: '#065F46' },
+      { pad: 3, label: 'GOLD DRUM', cls: 'from-amber-400 to-orange-600 border-yellow-200', lip: '#92400E' },
     ];
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
         <div
-          className={`text-center py-2.5 px-3 rounded-2xl font-display font-black text-sm ${
-            memPhase === 'watch' ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-white'
+          className={`text-center py-2.5 px-3 rounded-2xl font-display font-black text-sm shadow-lg ${
+            memPhase === 'watch' ? 'btn-3d-gold !transform-none' : 'btn-3d-emerald !transform-none'
           }`}
         >
           {memPhase === 'watch'
-            ? '👀 WATCH THE TV BELLS…'
+            ? 'WATCH THE TV CONSOLE…'
             : Boolean(me?.completedRound)
-            ? '✅ MELODY CLEARED!'
-            : `🔔 TAP BELL ${Number(me?.progress ?? 0) + 1} OF ${String(snapshot.state.sequenceLength ?? 3)}`}
+            ? 'MELODY CLEARED!'
+            : `TAP BELL ${Number(me?.progress ?? 0) + 1} OF ${String(snapshot.state.sequenceLength ?? 3)}`}
         </div>
-        <div className="flex-1 grid grid-cols-2 gap-3">
+        <div className="flex-1 grid grid-cols-2 gap-3.5">
           {bells.map((b) => (
             <button
               key={b.pad}
@@ -863,11 +898,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 setTimeout(() => setMemFlash((cur) => (cur === b.pad ? null : cur)), 160);
                 sendInput({ type: 'pad', pad: b.pad });
               }}
-              className={`tactile-btn rounded-3xl border-4 text-white font-display font-black text-lg flex flex-col items-center justify-center gap-1 shadow-xl disabled:opacity-40 ${b.cls} ${
+              style={{ boxShadow: `0 6px 0 ${b.lip}, inset 0 2px 2px rgba(255,255,255,0.45)` }}
+              className={`tactile-btn rounded-3xl bg-gradient-to-b border-2 text-white font-display font-black text-lg flex flex-col items-center justify-center gap-2 disabled:opacity-40 ${b.cls} ${
                 memFlash === b.pad ? 'brightness-125 scale-95' : ''
               }`}
             >
-              <span className="text-5xl">{b.icon}</span>
+              <MemoryBellSvg pad={b.pad} size={52} />
               <span>{b.label}</span>
             </button>
           ))}
@@ -887,17 +923,23 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     const players = (snapshot.state.players as Array<Record<string, unknown>>) || [];
     const me = players.find((p) => p.playerId === player.id);
     const answered = Boolean(me?.answered);
-    const colors = ['bg-rose-600', 'bg-blue-600', 'bg-emerald-600', 'bg-amber-500'];
+    const styles = [
+      { bg: 'from-rose-500 to-red-700', lip: '#881337' },
+      { bg: 'from-sky-500 to-blue-700', lip: '#1E3A8A' },
+      { bg: 'from-emerald-500 to-green-700', lip: '#065F46' },
+      { bg: 'from-amber-400 to-orange-600', lip: '#92400E' },
+    ];
     const letters = ['A', 'B', 'C', 'D'];
 
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
-        <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 text-center font-bold text-sm leading-snug">
+        <div className="p-4 rounded-2xl glass-dark text-center font-display font-bold text-base leading-snug">
           {question}
         </div>
-        <div className="flex-1 grid grid-cols-1 gap-2.5">
+        <div className="flex-1 grid grid-cols-1 gap-3">
           {choices.map((ch, idx) => {
             const isCorrect = isReveal && correctIndex === idx;
+            const st = styles[idx % styles.length];
             return (
               <button
                 key={idx}
@@ -907,11 +949,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                   vibrate(20);
                   sendInput({ type: 'answer', choice: idx });
                 }}
-                className={`tactile-btn rounded-2xl px-4 py-3 text-left text-white font-bold flex items-center gap-3 shadow-lg border-2 ${
-                  isCorrect ? 'border-yellow-300 ring-2 ring-yellow-300' : 'border-transparent'
-                } ${answered && !isCorrect ? 'opacity-55' : ''} ${colors[idx]}`}
+                style={{ boxShadow: `0 5px 0 ${st.lip}, inset 0 2px 1px rgba(255,255,255,0.35)` }}
+                className={`tactile-btn rounded-2xl px-4 py-3 text-left text-white font-bold flex items-center gap-3.5 bg-gradient-to-r border-2 ${st.bg} ${
+                  isCorrect ? 'border-yellow-300 ring-2 ring-yellow-300' : 'border-white/25'
+                } ${answered && !isCorrect ? 'opacity-50' : ''}`}
               >
-                <span className="w-9 h-9 rounded-full bg-black/25 font-display font-black flex items-center justify-center shrink-0">
+                <span className="w-10 h-10 rounded-xl bg-black/30 border border-white/25 font-display font-black text-lg flex items-center justify-center shrink-0">
                   {letters[idx]}
                 </span>
                 <span className="text-base leading-tight">{ch}</span>
@@ -924,7 +967,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 9. WII FISHING ROD — PURE MOTION CAST, YANK & REEL!
+  // 9. WII FISHING ROD — PURE MOTION CAST, YANK & REEL
   // ======================================================
   if (layout === 'fishing') {
     const anglers = (snapshot.state.anglers as Array<Record<string, unknown>>) || [];
@@ -935,20 +978,20 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold">
-          <span>🐟 Catches: {Number(me?.catches ?? 0)}</span>
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl glass-dark text-xs font-extrabold">
+          <span>Catches: {Number(me?.catches ?? 0)}</span>
           <span className="text-amber-300">{String(me?.lastBanner || 'Flick forward to cast!')}</span>
         </div>
 
         {st === 'reeling' && (
-          <div className="bg-white/10 rounded-2xl p-3 space-y-2 border border-white/15">
+          <div className="glass-dark rounded-2xl p-3 space-y-2">
             <div>
               <div className="flex justify-between text-xs font-extrabold">
                 <span>REEL PROGRESS</span>
-                <span>{prog}%</span>
+                <span className="text-emerald-300">{prog}%</span>
               </div>
-              <div className="h-3 rounded-full bg-slate-900 overflow-hidden mt-1">
-                <div className="h-full bg-emerald-400" style={{ width: `${prog}%` }} />
+              <div className="h-3 rounded-full bg-slate-950 overflow-hidden mt-1 border border-white/15">
+                <div className="h-full bg-gradient-to-r from-emerald-400 to-teal-400" style={{ width: `${prog}%` }} />
               </div>
             </div>
             <div>
@@ -956,7 +999,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 <span>LINE TENSION</span>
                 <span className={tens > 75 ? 'text-rose-400' : 'text-sky-300'}>{tens}%</span>
               </div>
-              <div className="h-3 rounded-full bg-slate-900 overflow-hidden mt-1">
+              <div className="h-3 rounded-full bg-slate-950 overflow-hidden mt-1 border border-white/15">
                 <div className={`h-full ${tens > 75 ? 'bg-rose-500' : 'bg-sky-400'}`} style={{ width: `${tens}%` }} />
               </div>
             </div>
@@ -966,25 +1009,25 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         {!touchFallback ? (
           <div
             data-testid="fishing-motion-rod"
-            className={`flex-1 rounded-[2rem] border-4 flex flex-col items-center justify-center text-center p-6 shadow-2xl ${
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 ${
               st === 'bite'
-                ? 'bg-rose-600 text-white border-yellow-300 animate-pulse'
+                ? 'bg-gradient-to-b from-rose-600 to-red-800 text-white border-yellow-300 animate-pulse shadow-[0_0_36px_rgba(244,63,94,0.6)]'
                 : st === 'reeling'
-                ? 'bg-emerald-600 text-white border-white'
-                : 'bg-gradient-to-b from-sky-700 to-slate-900 text-white border-sky-300/60'
+                ? 'bg-gradient-to-b from-emerald-700 to-teal-950 text-white border-emerald-300'
+                : 'wii-chassis text-white border-sky-400/40'
             }`}
           >
-            <span className="text-7xl mb-3">🎣</span>
-            <div className="font-display text-3xl font-black">
+            <FishingRodSvg bite={st === 'bite'} />
+            <div className="font-display text-3xl font-black mt-2">
               {st === 'idle'
                 ? 'FLICK FORWARD TO CAST!'
                 : st === 'waiting'
                 ? 'HOLD STEADY… WAITING…'
                 : st === 'bite'
-                ? 'BITE!! YANK UPWARD!!'
+                ? 'BITE! YANK UPWARD!'
                 : st === 'reeling'
                 ? 'SHAKE / CRANK TO REEL!'
-                : 'NICE CATCH! 🐟'}
+                : 'NICE CATCH!'}
             </div>
             <p className="text-xs opacity-85 mt-2">{lastSwingFeedback || 'Watch line tension so it doesn’t snap!'}</p>
           </div>
@@ -995,9 +1038,10 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               vibrate(st === 'bite' ? [30, 20, 40] : 16);
               sendInput({ type: 'action' });
             }}
-            className="tactile-btn flex-1 rounded-3xl border-4 bg-sky-500 text-white border-white font-display font-black text-3xl"
+            className="tactile-btn btn-3d-sky flex-1 rounded-3xl font-display font-black text-3xl flex flex-col items-center justify-center gap-2"
           >
-            🎣 {st === 'idle' ? 'CAST' : st === 'bite' ? 'YANK!' : 'REEL!'}
+            <FishingRodSvg bite={st === 'bite'} />
+            <span>{st === 'idle' ? 'CAST LINE' : st === 'bite' ? 'YANK UP!' : 'REEL IN!'}</span>
           </button>
         )}
 
@@ -1007,7 +1051,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 10. MARIO KART WII STEERING WHEEL (SLEIGH & CHIMNEY!)
+  // 10. MARIO KART WII STEERING WHEEL (SLEIGH & CHIMNEY)
   // ======================================================
   if (layout === 'steer' || layout === 'chimney') {
     const isSleigh = layout === 'steer';
@@ -1025,16 +1069,19 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold">
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl glass-dark text-xs font-extrabold">
           {isSleigh ? (
             <>
-              <span>🛷 {Number(meRacer?.pct ?? 0)}% Downhill</span>
-              <span className="text-amber-300">⚡ Turbo {turboEnergy}%</span>
+              <span>{Number(meRacer?.pct ?? 0)}% Downhill</span>
+              <span className="text-amber-300 inline-flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5" />
+                <span>Turbo {turboEnergy}%</span>
+              </span>
             </>
           ) : (
             <>
-              <span>🎅 Rooftop Flight</span>
-              <span className="text-amber-300">🎁 Delivered: {Number(mePilot?.deliveries ?? 0)}</span>
+              <span>Rooftop Flight</span>
+              <span className="text-amber-300">Delivered: {Number(mePilot?.deliveries ?? 0)}</span>
             </>
           )}
         </div>
@@ -1042,27 +1089,17 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         {!touchFallback ? (
           <div
             data-testid="wii-wheel-surface"
-            className="flex-1 rounded-[2rem] bg-gradient-to-b from-slate-800/90 to-slate-950 border-4 border-sky-400/50 flex flex-col items-center justify-center text-center p-6 shadow-2xl"
+            className="flex-1 rounded-[2rem] wii-chassis border-2 border-sky-400/50 flex flex-col items-center justify-center text-center p-5"
           >
-            {/* Animated Rotating Mario Kart Wii Steering Wheel! */}
-            <div
-              className="w-44 h-44 rounded-full border-[14px] border-white/90 shadow-2xl flex items-center justify-center relative transition-transform duration-75 mb-4"
-              style={{ transform: `rotate(${steerVal * 55}deg)` }}
-            >
-              <div className="absolute top-0 w-4 h-4 -mt-3.5 rounded-full bg-rose-500" />
-              <div className="w-full h-3 bg-white/80" />
-              <div className="absolute w-14 h-14 rounded-full bg-slate-900 border-4 border-amber-400 flex items-center justify-center text-2xl">
-                {isSleigh ? '🛷' : '🎅'}
-              </div>
-            </div>
-            <div className="font-display text-2xl font-black">TILT PHONE TO STEER!</div>
-            <p className="text-xs font-bold text-amber-300 mt-1.5">
+            <WiiWheelSvg steerVal={steerVal} mode={isSleigh ? 'sleigh' : 'chimney'} turboPct={isSleigh ? turboEnergy : 0} />
+            <div className="font-display text-2xl font-black mt-3">TILT PHONE TO STEER!</div>
+            <p className="text-xs font-bold text-amber-300 mt-1.5 max-w-xs">
               {lastSwingFeedback ||
                 (isSleigh
                   ? turboEnergy >= 45
-                    ? '🔥 FLICK UP / SHAKE FOR TURBO BOOST!'
+                    ? 'FLICK UP / SHAKE FOR TURBO BOOST!'
                     : 'Weave through Candy Gates to charge Turbo!'
-                  : '🎁 FLICK DOWN / SHAKE TO DROP PRESENT!')}
+                  : 'FLICK DOWN / SHAKE TO DROP PRESENT!')}
             </p>
           </div>
         ) : (
@@ -1073,7 +1110,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 onPointerDown={() => setSteer(-1)}
                 onPointerUp={() => setSteer(0)}
                 onPointerCancel={() => setSteer(0)}
-                className="tactile-btn rounded-3xl border-4 bg-white/12 text-white border-white/25 font-display font-black text-3xl"
+                className="tactile-btn wii-chassis rounded-3xl border-2 border-white/25 text-white font-display font-black text-3xl"
               >
                 ◀ LEFT
               </button>
@@ -1082,7 +1119,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 onPointerDown={() => setSteer(1)}
                 onPointerUp={() => setSteer(0)}
                 onPointerCancel={() => setSteer(0)}
-                className="tactile-btn rounded-3xl border-4 bg-white/12 text-white border-white/25 font-display font-black text-3xl"
+                className="tactile-btn wii-chassis rounded-3xl border-2 border-white/25 text-white font-display font-black text-3xl"
               >
                 RIGHT ▶
               </button>
@@ -1090,9 +1127,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             <button
               data-testid="primary-action-btn"
               onPointerDown={() => sendInput({ type: isSleigh ? 'turbo' : 'drop' })}
-              className="tactile-btn py-5 rounded-3xl bg-amber-400 text-slate-950 font-display font-black text-2xl"
+              className="tactile-btn btn-3d-gold py-5 rounded-3xl font-display font-black text-2xl"
             >
-              {isSleigh ? `🔥 TURBO (${turboEnergy}%)` : '🎁 DROP PRESENT'}
+              {isSleigh ? `TURBO BOOST (${turboEnergy}%)` : 'DROP PRESENT'}
             </button>
           </div>
         )}
@@ -1117,17 +1154,26 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-3 gap-2.5 overflow-y-auto">
         {order && (
-          <div className="p-2.5 rounded-2xl bg-amber-400/20 border border-amber-300/50 flex items-center justify-between text-xs font-extrabold">
-            <span>ORDER:</span>
-            <span className="text-sm">
-              {shapes[order.shape]?.emoji} {shapes[order.shape]?.label} · {frostings[order.frosting]?.label} ·{' '}
-              {toppings[order.topping]?.emoji} {toppings[order.topping]?.label}
+          <div className="p-2.5 rounded-2xl bg-amber-400/20 border border-amber-300/50 flex items-center justify-between text-xs font-black gap-2">
+            <span className="text-amber-300">ORDER:</span>
+            <span className="flex items-center gap-1.5 flex-wrap justify-end">
+              <CookieShapeSvg shapeId={order.shape} size={18} />
+              <span>{shapes[order.shape]?.label}</span>
+              <span>·</span>
+              <span
+                className="w-3 h-3 rounded-full border border-white inline-block"
+                style={{ backgroundColor: frostings[order.frosting]?.color }}
+              />
+              <span>{frostings[order.frosting]?.label}</span>
+              <span>·</span>
+              <CookieToppingSvg toppingId={order.topping} size={16} />
+              <span>{toppings[order.topping]?.label}</span>
             </span>
           </div>
         )}
 
         <div>
-          <div className="text-[11px] font-extrabold uppercase opacity-70 mb-1">1. Shape</div>
+          <div className="text-[11px] font-black uppercase tracking-wider opacity-75 mb-1">1. Cookie Shape</div>
           <div className="grid grid-cols-4 gap-1.5">
             {shapes.map((s) => (
               <button
@@ -1137,11 +1183,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                   vibrate(10);
                   sendInput({ type: 'select', slot: 'shape', value: s.id });
                 }}
-                className={`py-2.5 rounded-xl font-bold text-xs border flex flex-col items-center ${
-                  me?.selShape === s.id ? 'bg-amber-400 text-slate-950 border-white' : 'bg-white/10 border-white/15'
+                className={`tactile-btn py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
+                  me?.selShape === s.id ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/15'
                 }`}
               >
-                <span className="text-xl">{s.emoji}</span>
+                <CookieShapeSvg shapeId={s.id} size={26} />
                 <span>{s.label}</span>
               </button>
             ))}
@@ -1149,7 +1195,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         </div>
 
         <div>
-          <div className="text-[11px] font-extrabold uppercase opacity-70 mb-1">2. Frosting</div>
+          <div className="text-[11px] font-black uppercase tracking-wider opacity-75 mb-1">2. Frosting Glaze</div>
           <div className="grid grid-cols-4 gap-1.5">
             {frostings.map((f) => (
               <button
@@ -1159,11 +1205,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                   vibrate(10);
                   sendInput({ type: 'select', slot: 'frosting', value: f.id });
                 }}
-                className={`py-2.5 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
+                className={`tactile-btn py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
                   me?.selFrosting === f.id ? 'ring-2 ring-white bg-white/25 border-white' : 'bg-white/10 border-white/15'
                 }`}
               >
-                <span className="w-5 h-5 rounded-full border border-white" style={{ backgroundColor: f.color }} />
+                <span className="w-6 h-6 rounded-full border-2 border-white shadow" style={{ backgroundColor: f.color }} />
                 <span>{f.label}</span>
               </button>
             ))}
@@ -1171,7 +1217,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         </div>
 
         <div>
-          <div className="text-[11px] font-extrabold uppercase opacity-70 mb-1">3. Topping</div>
+          <div className="text-[11px] font-black uppercase tracking-wider opacity-75 mb-1">3. Topping</div>
           <div className="grid grid-cols-4 gap-1.5">
             {toppings.map((t) => (
               <button
@@ -1181,11 +1227,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                   vibrate(10);
                   sendInput({ type: 'select', slot: 'topping', value: t.id });
                 }}
-                className={`py-2.5 rounded-xl font-bold text-xs border flex flex-col items-center ${
-                  me?.selTopping === t.id ? 'bg-amber-400 text-slate-950 border-white' : 'bg-white/10 border-white/15'
+                className={`tactile-btn py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
+                  me?.selTopping === t.id ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/15'
                 }`}
               >
-                <span className="text-xl">{t.emoji}</span>
+                <CookieToppingSvg toppingId={t.id} size={24} />
                 <span>{t.label}</span>
               </button>
             ))}
@@ -1198,20 +1244,19 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             vibrate(25);
             sendInput({ type: 'bake' });
           }}
-          className={`tactile-btn py-4 rounded-2xl font-display font-black text-2xl shadow-xl ${
-            readyToBake
-              ? 'bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-950 ring-2 ring-white'
-              : 'bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-slate-950'
+          className={`tactile-btn py-4 rounded-2xl font-display font-black text-2xl flex items-center justify-center gap-2 ${
+            readyToBake ? 'btn-3d-emerald' : 'btn-3d-gold'
           }`}
         >
-          🍪 BAKE COOKIE!
+          <Sparkles className="w-6 h-6" />
+          <span>BAKE COOKIE!</span>
         </button>
       </div>
     );
   }
 
   // ======================================================
-  // 12. MOTION-FIRST BAT / TUG / QUICK DRAW + GIFT DROP
+  // 12. MOTION-FIRST BAT / TUG / QUICK DRAW + GIFT STACK DROP
   // ======================================================
   const isDrawNow = layout === 'reflex' && snapshot.state.duelPhase === 'draw';
   const isGoldenTug = layout === 'tug' && Boolean(snapshot.state.goldenWindow);
@@ -1230,19 +1275,18 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const packetType =
     layout === 'reflex' ? 'draw' : layout === 'tug' ? 'pull' : layout === 'drop' ? 'drop' : 'swing';
 
-  // Pure Motion Hero for Home Run Bat, Tug-of-War, and Quick Draw!
   if (isMotionFirst && !touchFallback) {
     const headline =
       layout === 'reflex'
         ? isDrawNow
-          ? '⚡ WHIP PHONE UP NOW!! ⚡'
+          ? 'WHIP PHONE UP NOW!'
           : 'HOLD STILL AT YOUR HIP…'
         : layout === 'tug'
         ? isGoldenTug
-          ? '⚡ YANK BACK NOW!! ⚡'
+          ? 'YANK BACK NOW!'
           : 'HOLD ROPE · WAIT FOR GOLD RING'
         : isPitchHot
-        ? '⚾ SWING BAT NOW!! 🔥'
+        ? 'SWING BAT NOW!'
         : 'HOLD LIKE A BASEBALL BAT!';
 
     const sub =
@@ -1257,32 +1301,40 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
         {layout === 'tug' && myTug && (
           <div
-            className={`py-2 px-4 rounded-xl text-center font-display font-black text-sm ${
+            className={`py-2 px-4 rounded-xl text-center font-display font-black text-sm border border-white/25 ${
               Number(myTug.team) === 0 ? 'bg-rose-600' : 'bg-blue-600'
             }`}
           >
-            {Number(myTug.team) === 0 ? '🔴 LEFT SQUAD' : '🔵 RIGHT SQUAD'} · Heat {String(snapshot.state.heat ?? 1)}/3
+            {Number(myTug.team) === 0 ? 'LEFT SQUAD' : 'RIGHT SQUAD'} · Heat {String(snapshot.state.heat ?? 1)}/3
           </div>
         )}
         {layout === 'swing' && (
-          <div className="py-2 px-4 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between text-xs font-extrabold">
-            <span>⚾ Pitch {String(snapshot.state.pitchNumber ?? 1)}/{String(snapshot.state.totalPitches ?? 8)}</span>
+          <div className="py-2 px-4 rounded-xl glass-dark flex items-center justify-between text-xs font-extrabold">
+            <span>
+              Pitch {String(snapshot.state.pitchNumber ?? 1)}/{String(snapshot.state.totalPitches ?? 8)}
+            </span>
             <span className="text-amber-300">{String(snapshot.state.pitchName ?? '')}</span>
           </div>
         )}
 
         <div
           data-testid="motion-hero-surface"
-          className={`flex-1 rounded-[2rem] border-4 flex flex-col items-center justify-center text-center p-6 shadow-2xl ${
+          className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
             isHotNow
-              ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-rose-500 text-slate-950 border-white animate-pulse'
-              : 'bg-gradient-to-b from-indigo-900/80 to-slate-950 text-white border-white/25'
+              ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-rose-500 text-slate-950 border-white animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
+              : 'wii-chassis text-white border-white/22'
           }`}
         >
-          <span className="text-7xl mb-3">{def.icon}</span>
-          <div className="font-display text-3xl font-black">{headline}</div>
+          {layout === 'swing' ? (
+            <SluggerBatSvg hot={isPitchHot} />
+          ) : layout === 'tug' ? (
+            <TugRopeSvg golden={isGoldenTug} />
+          ) : (
+            <QuickDrawCrestSvg drawNow={isDrawNow} />
+          )}
+          <div className="font-display text-3xl font-black mt-2">{headline}</div>
           <p className="text-xs font-bold opacity-85 mt-2 max-w-xs">{sub}</p>
-          <div className="w-48 h-2.5 rounded-full bg-black/30 overflow-hidden mt-4 border border-white/25">
+          <div className="w-48 h-2.5 rounded-full bg-black/35 overflow-hidden mt-4 border border-white/25">
             <div
               className="h-full bg-white transition-all duration-75"
               style={{ width: `${Math.round(motion.liveIntensity * 100)}%` }}
@@ -1299,10 +1351,10 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   return (
     <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
       {layout === 'drop' && myTower && (
-        <div className="py-2 px-4 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between text-xs font-extrabold">
-          <span>🎁 Tower Height: {String(myTower.height ?? 1)}</span>
+        <div className="py-2.5 px-4 rounded-xl glass-dark flex items-center justify-between text-xs font-extrabold">
+          <span>Tower Height: {String(myTower.height ?? 1)}</span>
           <span className="text-amber-300">
-            {Number(myTower.combo ?? 0) > 0 ? `🔥 ${myTower.combo}x Perfect Streak!` : 'Align dead center!'}
+            {Number(myTower.combo ?? 0) > 0 ? `${myTower.combo}x Perfect Streak!` : 'Align dead center!'}
           </span>
         </div>
       )}
@@ -1313,14 +1365,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           vibrate(isHotNow ? 35 : 18);
           sendInput({ type: packetType });
         }}
-        className={`tactile-btn flex-1 rounded-[2rem] border-4 font-display font-black text-3xl shadow-2xl flex flex-col items-center justify-center gap-3 text-center p-6 ${
-          isHotNow
-            ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-rose-500 text-slate-950 border-white animate-pulse'
-            : 'bg-gradient-to-br from-indigo-600 via-violet-600 to-rose-600 text-white border-white/50'
+        className={`tactile-btn flex-1 rounded-[2rem] font-display font-black text-3xl flex flex-col items-center justify-center gap-3 text-center p-6 ${
+          isHotNow ? 'btn-3d-gold animate-pulse' : 'btn-3d-primary text-white'
         }`}
       >
-        <span className="text-7xl">{def.icon}</span>
-        <span>{layout === 'drop' ? '🎁 DROP PRESENT!' : def.actionLabel || 'ACT!'}</span>
+        <GameEmblem gameId={snapshot.gameId} size={86} />
+        <span>{layout === 'drop' ? 'DROP PRESENT!' : def.actionLabel || 'ACT!'}</span>
       </button>
 
       {isMotionFirst && renderMotionFooter()}
