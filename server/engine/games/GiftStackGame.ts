@@ -60,7 +60,7 @@ export class GiftStackGame extends BaseGame {
     // Check miss
     if (absDiff >= (top.width + t.currentWidth) * 0.48) {
       t.combo = 0;
-      t.lastCallout = 'TUMBLED! Fresh Stack!';
+      t.lastCallout = 'TUMBLED!';
       t.calloutTimer = 1.1;
       // Reset stack cleanly so they keep scoring immediately!
       t.stack = [{ x: 0, width: 0.64, perfect: true, ribbonColor: '#F59E0B' }];
@@ -79,7 +79,7 @@ export class GiftStackGame extends BaseGame {
       t.perfectDrops += 1;
       const pts = 55 + t.combo * 15;
       this.addScore(playerId, pts);
-      t.lastCallout = t.combo >= 3 ? `GOLD PERFECT x${t.combo}! +${pts}` : `PERFECT! +${pts} 🎁`;
+      t.lastCallout = t.combo >= 3 ? `GOLD x${t.combo}!` : `PERFECT +${pts}`;
       this.emitSound('bell', 0.9 + Math.min(0.5, t.combo * 0.1));
     } else {
       t.combo = 0;

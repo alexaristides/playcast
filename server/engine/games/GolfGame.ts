@@ -33,9 +33,9 @@ interface GolfPlayer {
 }
 
 const HOLES: HoleDef[] = [
-  { name: 'Pine Island Par-3', pinX: 0.5, pinY: 0.25, greenR: 0.16, bunkerX: 0.34, bunkerY: 0.33, bunkerR: 0.065, windX: 0.03 },
-  { name: 'Snowflake Ridge', pinX: 0.62, pinY: 0.22, greenR: 0.15, bunkerX: 0.44, bunkerY: 0.29, bunkerR: 0.075, windX: -0.07 },
-  { name: 'North Star Lagoon', pinX: 0.39, pinY: 0.20, greenR: 0.145, bunkerX: 0.56, bunkerY: 0.26, bunkerR: 0.07, windX: 0.09 },
+  { name: 'Pine Island Par-3', pinX: 0.5, pinY: 0.25, greenR: 0.16, bunkerX: 0.42, bunkerY: 0.29, bunkerR: 0.042, windX: 0.03 },
+  { name: 'Snowflake Ridge', pinX: 0.62, pinY: 0.23, greenR: 0.15, bunkerX: 0.55, bunkerY: 0.27, bunkerR: 0.042, windX: -0.07 },
+  { name: 'North Star Lagoon', pinX: 0.39, pinY: 0.22, greenR: 0.145, bunkerX: 0.46, bunkerY: 0.26, bunkerR: 0.042, windX: 0.09 },
 ];
 
 export class GolfGame extends BaseGame {

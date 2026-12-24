@@ -225,47 +225,47 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   // ======================================================
   if (!joinedPlayer || !room) {
     return (
-      <div className="min-h-[100dvh] theme-christmas text-white flex flex-col justify-between p-5 max-w-md mx-auto">
-        <div className="text-center pt-2">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-extrabold text-amber-300 mb-2">
+      <div className="min-h-[100dvh] theme-christmas text-white flex flex-col justify-between px-4 py-3 max-w-md mx-auto">
+        <div className="text-center">
+          <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold text-amber-300 mb-1">
             <span>📱</span>
-            <span>PHONE CONTROLLER</span>
+            <span>WII MOTION PHONE CONTROLLER</span>
           </div>
-          <h1 className="font-display text-3xl font-black tracking-tight">Join PLAYCAST TV</h1>
+          <h1 className="font-display text-2xl font-black tracking-tight">Join PLAYCAST TV</h1>
         </div>
 
-        <form onSubmit={handleJoin} className="glass-dark rounded-3xl p-5 my-4 space-y-4">
+        <form onSubmit={handleJoin} className="glass-dark rounded-3xl p-4 my-2 space-y-2.5">
           {/* Live Expressive Avatar Preview */}
           <div className="flex justify-center">
-            <PlayerAvatar avatarId={avatarId} hatId={hatId} color={selectedColorHex} size={86} bounce />
+            <PlayerAvatar avatarId={avatarId} hatId={hatId} color={selectedColorHex} size={66} bounce />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="text-[11px] font-extrabold uppercase opacity-75">TV Room Code</label>
+              <label className="text-[10px] font-extrabold uppercase opacity-75">TV Room Code</label>
               <input
                 data-testid="room-code-input"
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 4))}
                 placeholder="ABCD"
-                className="mt-1 w-full px-3.5 py-3 rounded-2xl bg-slate-900/90 border border-white/20 font-display font-black text-xl tracking-widest text-center uppercase text-amber-400 focus:outline-none focus:border-amber-400"
+                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/20 font-display font-black text-lg tracking-widest text-center uppercase text-amber-400 focus:outline-none focus:border-amber-400"
               />
             </div>
             <div>
-              <label className="text-[11px] font-extrabold uppercase opacity-75">Your Name</label>
+              <label className="text-[10px] font-extrabold uppercase opacity-75">Your Name</label>
               <input
                 data-testid="player-name-input"
                 value={name}
                 onChange={(e) => setName(e.target.value.slice(0, 14))}
                 placeholder="e.g. Alex"
-                className="mt-1 w-full px-3.5 py-3 rounded-2xl bg-slate-900/90 border border-white/20 font-bold text-base focus:outline-none focus:border-sky-400"
+                className="mt-0.5 w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-white/20 font-bold text-sm focus:outline-none focus:border-sky-400"
               />
             </div>
           </div>
 
           {/* Character Picker */}
           <div>
-            <div className="text-[11px] font-extrabold uppercase opacity-75 mb-1.5">Pick Character</div>
+            <div className="text-[10px] font-extrabold uppercase opacity-75 mb-1">Pick Character</div>
             <div className="grid grid-cols-5 gap-1.5">
               {AVATAR_OPTIONS.map((a) => (
                 <button
@@ -275,7 +275,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     setAvatarId(a.id);
                     vibrate(10);
                   }}
-                  className={`py-2 rounded-xl text-xl border transition ${
+                  className={`py-1.5 rounded-xl text-lg border transition ${
                     avatarId === a.id ? 'bg-amber-400/25 border-amber-400 scale-105' : 'bg-white/5 border-white/10'
                   }`}
                 >
@@ -287,7 +287,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           {/* Holiday Hat Picker */}
           <div>
-            <div className="text-[11px] font-extrabold uppercase opacity-75 mb-1.5">Holiday Hat</div>
+            <div className="text-[10px] font-extrabold uppercase opacity-75 mb-1">Holiday Hat</div>
             <div className="grid grid-cols-4 gap-1.5">
               {HAT_OPTIONS.map((h) => (
                 <button
@@ -297,7 +297,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     setHatId(h.id);
                     vibrate(10);
                   }}
-                  className={`py-1.5 px-1 rounded-xl text-xs font-bold border flex items-center justify-center gap-1 ${
+                  className={`py-1 px-1 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 ${
                     hatId === h.id ? 'bg-rose-500/35 border-rose-300' : 'bg-white/5 border-white/10'
                   }`}
                 >
@@ -310,7 +310,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           {/* Color Swatches */}
           <div>
-            <div className="text-[11px] font-extrabold uppercase opacity-75 mb-1.5">Controller Color</div>
+            <div className="text-[10px] font-extrabold uppercase opacity-75 mb-1">Controller Color</div>
             <div className="flex justify-between gap-1.5">
               {PLAYER_COLORS.map((c) => (
                 <button
@@ -320,7 +320,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     setColorId(c.id);
                     vibrate(10);
                   }}
-                  className={`w-9 h-9 rounded-full border-2 transition ${
+                  className={`w-8 h-8 rounded-full border-2 transition ${
                     colorId === c.id ? 'border-white scale-110 ring-2 ring-amber-300' : 'border-transparent opacity-80'
                   }`}
                   style={{ backgroundColor: c.hex }}
@@ -331,20 +331,23 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           </div>
 
           {joinError && (
-            <div className="p-3 rounded-xl bg-rose-600/90 text-xs font-bold text-center">{joinError}</div>
+            <div className="p-2.5 rounded-xl bg-rose-600/90 text-xs font-bold text-center">{joinError}</div>
           )}
 
           <button
             type="submit"
             data-testid="join-submit-btn"
             disabled={joining}
-            className="tactile-btn w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-500 to-emerald-500 text-white font-display font-black text-xl shadow-2xl disabled:opacity-50"
+            onClick={() => {
+              void requestMotionPermissionsFromGesture();
+            }}
+            className="tactile-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-500 to-emerald-500 text-white font-display font-black text-lg shadow-2xl disabled:opacity-50"
           >
             {joining ? 'Connecting…' : 'JOIN LIVING ROOM TV 🚀'}
           </button>
         </form>
 
-        <div className="text-center text-xs opacity-60 pb-2">
+        <div className="text-center text-[11px] opacity-60">
           Look at the TV screen for the 4-letter Room Code
         </div>
       </div>

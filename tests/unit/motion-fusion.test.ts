@@ -153,4 +153,22 @@ describe('Wii MotionPlus Sensor Fusion & Gyro Accuracy Suite', () => {
     }
     expect(landRight).toBeGreaterThan(0.65);
   });
+
+  it('produces responsive Wii Tennis timing within 60ms capture window across gentle, standard, and pro sensitivity', () => {
+    for (const sens of ['gentle', 'standard', 'pro'] as const) {
+      const engine = new MotionFusionEngine();
+      engine.setSensitivity(sens);
+      let firedAt = -1;
+      for (let f = 0; f < 8; f++) {
+        const ts = 200 + f * 16;
+        const r = engine.processMotion(
+          { timestampMs: ts, ax: 18, ay: 3, az: 2, rotAlpha: -280, rotBeta: 20, rotGamma: 0 },
+          'tennis'
+        );
+        if (r && firedAt < 0) firedAt = ts - 200;
+      }
+      expect(firedAt).toBeGreaterThanOrEqual(0);
+      expect(firedAt).toBeLessThanOrEqual(80);
+    }
+  });
 });

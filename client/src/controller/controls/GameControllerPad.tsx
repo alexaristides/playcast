@@ -265,7 +265,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
-        {/* Live Frame + Lane Position Indicator */}
+        {/* Live Frame + Mini 10-Pin Rack + Lane Position Indicator */}
         <div className="bg-white/10 rounded-2xl p-3 border border-white/15 space-y-2">
           <div className="flex items-center justify-between text-xs font-extrabold">
             <span className="text-amber-300">
@@ -273,6 +273,28 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             </span>
             <span className="text-sky-300">🎳 {standingPins} Pins Up</span>
           </div>
+
+          {/* Live 10-Pin Triangle Diagram so players see exact spare pins right on their phone! */}
+          {!touchFallback && pins.length > 0 && (
+            <div className="flex flex-col items-center gap-0.5 py-0.5">
+              {[[7, 8, 9, 10], [4, 5, 6], [2, 3], [1]].map((row, rIdx) => (
+                <div key={rIdx} className="flex items-center gap-2">
+                  {row.map((pinId) => {
+                    const pObj = (pins as Array<{ id?: number; standing: boolean }>).find((x) => x.id === pinId);
+                    const up = Boolean(pObj?.standing);
+                    return (
+                      <span
+                        key={pinId}
+                        className={`w-2.5 h-2.5 rounded-full border transition ${
+                          up ? 'bg-white border-rose-400 shadow' : 'bg-white/10 border-white/15 scale-75'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Visual Lane Aim Bar */}
           <div className="relative h-3 rounded-full bg-slate-900 border border-white/20 overflow-hidden">

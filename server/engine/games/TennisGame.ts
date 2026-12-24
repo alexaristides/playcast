@@ -119,7 +119,7 @@ export class TennisGame extends BaseGame {
     if (this.ball.targetPlayerId !== playerId) return;
 
     const timingErr = Math.abs(this.ball.progress - 0.88);
-    if (timingErr > 0.34) {
+    if (timingErr > 0.42) {
       cp.lastCallout = 'TOO EARLY!';
       cp.calloutTimer = 0.8;
       this.emitSound('wrong');
@@ -128,8 +128,8 @@ export class TennisGame extends BaseGame {
 
     const dir = clamp(safeNumber(packet.dir, 0), -1, 1);
     const lob = Boolean(packet.lob);
-    const isPerfect = timingErr <= 0.11;
-    const isGood = timingErr <= 0.22;
+    const isPerfect = timingErr <= 0.14;
+    const isGood = timingErr <= 0.27;
 
     const points = isPerfect ? 35 + this.ball.rally * 3 : isGood ? 22 + this.ball.rally * 2 : 12;
     this.addScore(playerId, points);
@@ -262,8 +262,8 @@ export class TennisGame extends BaseGame {
         targetPlayerId: this.ball.targetPlayerId,
         isSmash: this.ball.isSmash,
         rally: this.ball.rally,
-        inWindow: this.ball.servePause <= 0 && this.ball.progress >= 0.56 && this.ball.progress <= 1.08,
-        sweetSpot: this.ball.servePause <= 0 && this.ball.progress >= 0.77 && this.ball.progress <= 0.99,
+        inWindow: this.ball.servePause <= 0 && this.ball.progress >= 0.48 && this.ball.progress <= 1.1,
+        sweetSpot: this.ball.servePause <= 0 && this.ball.progress >= 0.74 && this.ball.progress <= 1.02,
       },
       players: this.players.map((p) => {
         const cp = this.courtPlayers[p.id];

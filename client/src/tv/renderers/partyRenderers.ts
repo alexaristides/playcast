@@ -379,8 +379,8 @@ export function renderTugOfWar(
   const rights = pullers.filter((p) => Number(p.team) === 1);
 
   lefts.forEach((p, idx) => {
-    const px = w * 0.32 - idx * 62 + ropePos * 35 + (Boolean(p.pulling) ? -10 : 0);
-    const py = h * 0.56 + (idx % 2) * 34;
+    const px = w * 0.33 - idx * 72 + ropePos * 35 + (Boolean(p.pulling) ? -10 : 0);
+    const py = h * 0.56 + (idx % 2) * 44;
     drawPlayerToken(ctx, px, py, 22, String(p.color), String(p.name), {
       highlight: Boolean(p.pulling),
       badge: String(p.lastCallout || '') || undefined,
@@ -388,8 +388,8 @@ export function renderTugOfWar(
   });
 
   rights.forEach((p, idx) => {
-    const px = w * 0.68 + idx * 62 + ropePos * 35 + (Boolean(p.pulling) ? 10 : 0);
-    const py = h * 0.56 + (idx % 2) * 34;
+    const px = w * 0.67 + idx * 72 + ropePos * 35 + (Boolean(p.pulling) ? 10 : 0);
+    const py = h * 0.56 + (idx % 2) * 44;
     drawPlayerToken(ctx, px, py, 22, String(p.color), String(p.name), {
       highlight: Boolean(p.pulling),
       badge: String(p.lastCallout || '') || undefined,

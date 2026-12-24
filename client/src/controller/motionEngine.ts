@@ -74,15 +74,15 @@ interface ProfileTuning {
 }
 
 const PROFILE_TUNING: Record<SwingProfile, ProfileTuning> = {
-  bowling: { accelThreshold: 7.5, gyroThreshold: 145, captureWindowMs: 110, cooldownMs: 520, powerMaxAccel: 26, powerMaxGyro: 460 },
-  tennis: { accelThreshold: 8.0, gyroThreshold: 165, captureWindowMs: 85, cooldownMs: 360, powerMaxAccel: 28, powerMaxGyro: 520 },
-  golf: { accelThreshold: 6.5, gyroThreshold: 120, captureWindowMs: 120, cooldownMs: 550, powerMaxAccel: 24, powerMaxGyro: 420 },
-  bat: { accelThreshold: 8.5, gyroThreshold: 175, captureWindowMs: 42, cooldownMs: 360, powerMaxAccel: 26, powerMaxGyro: 500 },
-  fishing: { accelThreshold: 7.2, gyroThreshold: 140, captureWindowMs: 70, cooldownMs: 320, powerMaxAccel: 22, powerMaxGyro: 420 },
-  reflex: { accelThreshold: 6.8, gyroThreshold: 145, captureWindowMs: 25, cooldownMs: 420, powerMaxAccel: 20, powerMaxGyro: 400 },
-  tug: { accelThreshold: 7.0, gyroThreshold: 130, captureWindowMs: 65, cooldownMs: 220, powerMaxAccel: 22, powerMaxGyro: 380 },
-  dice: { accelThreshold: 8.2, gyroThreshold: 150, captureWindowMs: 95, cooldownMs: 550, powerMaxAccel: 24, powerMaxGyro: 420 },
-  generic: { accelThreshold: 7.5, gyroThreshold: 150, captureWindowMs: 90, cooldownMs: 380, powerMaxAccel: 25, powerMaxGyro: 450 },
+  bowling: { accelThreshold: 7.2, gyroThreshold: 140, captureWindowMs: 100, cooldownMs: 520, powerMaxAccel: 25, powerMaxGyro: 450 },
+  tennis: { accelThreshold: 7.4, gyroThreshold: 155, captureWindowMs: 55, cooldownMs: 320, powerMaxAccel: 26, powerMaxGyro: 500 },
+  golf: { accelThreshold: 6.2, gyroThreshold: 118, captureWindowMs: 110, cooldownMs: 550, powerMaxAccel: 24, powerMaxGyro: 420 },
+  bat: { accelThreshold: 7.8, gyroThreshold: 160, captureWindowMs: 36, cooldownMs: 340, powerMaxAccel: 25, powerMaxGyro: 480 },
+  fishing: { accelThreshold: 6.8, gyroThreshold: 135, captureWindowMs: 65, cooldownMs: 300, powerMaxAccel: 22, powerMaxGyro: 400 },
+  reflex: { accelThreshold: 6.4, gyroThreshold: 135, captureWindowMs: 22, cooldownMs: 400, powerMaxAccel: 20, powerMaxGyro: 380 },
+  tug: { accelThreshold: 6.8, gyroThreshold: 125, captureWindowMs: 60, cooldownMs: 210, powerMaxAccel: 22, powerMaxGyro: 380 },
+  dice: { accelThreshold: 7.8, gyroThreshold: 145, captureWindowMs: 85, cooldownMs: 520, powerMaxAccel: 24, powerMaxGyro: 420 },
+  generic: { accelThreshold: 7.2, gyroThreshold: 145, captureWindowMs: 80, cooldownMs: 360, powerMaxAccel: 25, powerMaxGyro: 440 },
 };
 
 const SENSITIVITY_MULT: Record<MotionSensitivity, number> = {

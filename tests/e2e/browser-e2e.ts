@@ -280,6 +280,14 @@ async function run() {
         await avatarBtns.nth(18 + (i % 8)).click();
       }
 
+      // Capture iPhone SE compact viewport check on Phone 8 join screen!
+      if (i === 7) {
+        await pPage.setViewportSize({ width: 375, height: 667 });
+        await pPage.waitForTimeout(100);
+        await pPage.screenshot({ path: path.join(ARTIFACT_DIR, 'phone-join-iphone-se.png') });
+        await pPage.setViewportSize({ width: 390, height: 844 });
+      }
+
       await pPage.getByTestId('join-submit-btn').click();
       await pPage.getByText("You're In!").waitFor({ state: 'visible', timeout: 8000 });
       phonePages.push(pPage);
@@ -316,21 +324,7 @@ async function run() {
     await tvPage.waitForTimeout(200);
     await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '03-tv-games-gallery.png') });
 
-    // 3. PLAY EVERY SINGLE ONE OF THE 20 GAMES LIVE ON TV + 8 PHONES & CLICK EVERY BUTTON!
-    const screenshotGames = new Set<GameId>([
-      'bowling',
-      'tennis',
-      'archery',
-      'golf',
-      'bumper',
-      'rhythm',
-      'trivia',
-      'snowball',
-      'sleigh',
-      'giftstack',
-      'cookie',
-    ]);
-
+    // 3. PLAY EVERY SINGLE ONE OF THE 20 GAMES LIVE ON TV + 8 PHONES & CAPTURE ALL 20 SCREENSHOTS!
     for (let idx = 0; idx < GAMES.length; idx++) {
       const g = GAMES[idx];
       await tvPage.getByTestId(`game-card-${g.id}`).click();
@@ -343,12 +337,10 @@ async function run() {
       const canvasVisible = await tvPage.locator('canvas').last().isVisible();
       if (!canvasVisible) throw new Error(`Canvas not visible for ${g.id}`);
 
-      if (screenshotGames.has(g.id)) {
-        await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, `game-${String(idx + 1).padStart(2, '0')}-tv-${g.id}.png`) });
-        await phonePages[0].screenshot({
-          path: path.join(ARTIFACT_DIR, `game-${String(idx + 1).padStart(2, '0')}-phone-${g.id}.png`),
-        });
-      }
+      await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, `game-${String(idx + 1).padStart(2, '0')}-tv-${g.id}.png`) });
+      await phonePages[0].screenshot({
+        path: path.join(ARTIFACT_DIR, `game-${String(idx + 1).padStart(2, '0')}-phone-${g.id}.png`),
+      });
 
       console.log(`  ✅ [${idx + 1}/20] Played ${g.title} (${g.id}) — all buttons clicked & verified!`);
 

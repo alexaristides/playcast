@@ -11,10 +11,19 @@ export type MotionStatus = 'unsupported' | 'needs_https' | 'prompt' | 'enabled' 
 
 const SENS_KEY = 'playcast_motion_sensitivity';
 
+let cachedPermissionStatus: MotionStatus | null = null;
+let inflightPermissionPromise: Promise<MotionStatus> | null = null;
+
 export async function requestMotionPermissionsFromGesture(): Promise<MotionStatus> {
+  if (cachedPermissionStatus === 'enabled') return 'enabled';
+  if (inflightPermissionPromise) return inflightPermissionPromise;
+
   if (typeof window === 'undefined') return 'unsupported';
   const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  if (!window.isSecureContext && !isLocal) return 'needs_https';
+  if (!window.isSecureContext && !isLocal) {
+    cachedPermissionStatus = 'needs_https';
+    return 'needs_https';
+  }
 
   const dme = (typeof DeviceMotionEvent !== 'undefined'
     ? DeviceMotionEvent
@@ -23,20 +32,28 @@ export async function requestMotionPermissionsFromGesture(): Promise<MotionStatu
     ? DeviceOrientationEvent
     : undefined) as unknown as { requestPermission?: () => Promise<string> } | undefined;
 
-  try {
-    let granted = true;
-    if (typeof dme?.requestPermission === 'function') {
-      const r1 = await dme.requestPermission();
-      if (r1 !== 'granted') granted = false;
+  inflightPermissionPromise = (async () => {
+    try {
+      let granted = true;
+      if (typeof dme?.requestPermission === 'function') {
+        const r1 = await dme.requestPermission();
+        if (r1 !== 'granted') granted = false;
+      }
+      if (typeof doe?.requestPermission === 'function') {
+        const r2 = await doe.requestPermission();
+        if (r2 !== 'granted') granted = false;
+      }
+      cachedPermissionStatus = granted ? 'enabled' : 'denied';
+      return cachedPermissionStatus;
+    } catch {
+      cachedPermissionStatus = 'denied';
+      return 'denied';
+    } finally {
+      inflightPermissionPromise = null;
     }
-    if (typeof doe?.requestPermission === 'function') {
-      const r2 = await doe.requestPermission();
-      if (r2 !== 'granted') granted = false;
-    }
-    return granted ? 'enabled' : 'denied';
-  } catch {
-    return 'denied';
-  }
+  })();
+
+  return inflightPermissionPromise;
 }
 
 export function vibrate(pattern: number | number[] = 18): void {
@@ -72,6 +89,7 @@ export function useWakeLock(active: boolean): void {
 }
 
 function detectInitialStatus(): MotionStatus {
+  if (cachedPermissionStatus) return cachedPermissionStatus;
   if (typeof window === 'undefined') return 'unsupported';
   if (typeof DeviceMotionEvent === 'undefined' && typeof DeviceOrientationEvent === 'undefined') {
     return 'unsupported';
@@ -145,38 +163,13 @@ export function useMotionController(options: {
   }, []);
 
   const requestPermission = useCallback(async (): Promise<MotionStatus> => {
-    if (typeof window === 'undefined') return 'unsupported';
-    const isLocal =
-      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    if (!window.isSecureContext && !isLocal) {
-      setStatus('needs_https');
-      return 'needs_https';
+    const next = await requestMotionPermissionsFromGesture();
+    setStatus(next);
+    if (next === 'enabled') {
+      engineRef.current?.recenter();
+      vibrate([15, 25, 20]);
     }
-
-    const dme = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
-    const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
-
-    try {
-      let granted = true;
-      if (typeof dme?.requestPermission === 'function') {
-        const res = await dme.requestPermission();
-        if (res !== 'granted') granted = false;
-      }
-      if (typeof doe?.requestPermission === 'function') {
-        const res = await doe.requestPermission();
-        if (res !== 'granted') granted = false;
-      }
-      const next: MotionStatus = granted ? 'enabled' : 'denied';
-      setStatus(next);
-      if (granted) {
-        engineRef.current?.recenter();
-        vibrate([15, 25, 20]);
-      }
-      return next;
-    } catch {
-      setStatus('denied');
-      return 'denied';
-    }
+    return next;
   }, []);
 
   useEffect(() => {
