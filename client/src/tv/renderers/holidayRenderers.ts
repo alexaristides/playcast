@@ -9,6 +9,7 @@ import {
 } from './renderUtils';
 
 import { fitArena } from './partyRenderers';
+import { drawFlyingSleigh, drawSleighCarve, easeToward, mirrorSlot } from './poseDrawExtra';
 
 export function renderSnowball(
   ctx: CanvasRenderingContext2D,
@@ -285,10 +286,17 @@ export function renderSleigh(
     const color = String(r.color);
     const isTurbo = Boolean(r.turbo);
 
+    // The sleigh banks with the player's steering (the phone's tilt arrives 30 times a second; the
+    // ease keeps the roll smooth at the screen's frame rate): the nose swings into the turn, the hull
+    // leans over its runners and the outside runner throws snow.
+    const bank = easeToward(mirrorSlot('sleigh', String(r.playerId), time * 1000), 0, Math.max(-1, Math.min(1, Number(r.steer) || 0)), 65);
+
     // The sleigh is drawn in its own scaled frame so it grows with the track (and with its hitbox).
     ctx.save();
     ctx.translate(rx, ry);
     ctx.scale(k, k);
+    ctx.rotate(bank * 0.4);
+    drawSleighCarve(ctx, bank, time);
 
     // Golden turbo rocket flames behind sleigh!
     if (isTurbo) {
@@ -306,25 +314,43 @@ export function renderSleigh(
       ctx.fill();
     }
 
-    // Polished golden sleigh runners & hull
-    ctx.strokeStyle = '#FACC15';
-    ctx.lineWidth = 4;
+    // Polished golden sleigh runners (curled at the front) & hull
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-20, -26);
-    ctx.lineTo(-20, 24);
-    ctx.moveTo(20, -26);
-    ctx.lineTo(20, 24);
+    ctx.moveTo(-20, 24);
+    ctx.lineTo(-20, -30);
+    ctx.quadraticCurveTo(-20, -41, -11, -41);
+    ctx.moveTo(20, 24);
+    ctx.lineTo(20, -30);
+    ctx.quadraticCurveTo(20, -41, 11, -41);
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 3.4;
     ctx.stroke();
 
-    drawRoundedRect(ctx, -18, -24, 36, 46, 14);
+    // The hull rolls toward the inside of the turn, over the runners.
+    const roll = bank * 4;
     ctx.fillStyle = color;
-    ctx.fill();
     ctx.strokeStyle = isTurbo ? '#FEF08A' : '#FFFFFF';
     ctx.lineWidth = isTurbo ? 4 : 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-15 + roll, -18);
+    ctx.quadraticCurveTo(roll * 1.6, -52, 15 + roll, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    drawRoundedRect(ctx, -18 + roll, -24, 36, 46, 14);
+    ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    drawPlayerToken(ctx, rx, ry, 19 * k, color, String(r.name), {
+    // The rider leans into the turn with it (only a little, so the name stays readable).
+    ctx.save();
+    ctx.translate(rx + bank * 6 * k, ry);
+    ctx.rotate(bank * 0.16);
+    drawPlayerToken(ctx, 0, 0, 19 * k, color, String(r.name), {
       playerId: String(r.playerId),
       meta,
       highlight: isTurbo,
@@ -336,6 +362,7 @@ export function renderSleigh(
         ? `CATCH UP! ${r.pct}%`
         : `${r.pct}%`,
     });
+    ctx.restore();
   }
 
   // Sleek vertical finish progress gauge on right
@@ -567,16 +594,30 @@ export function renderChimney(
     drawWrappedGift(ctx, g.x * w - 13, g.y * h - 13, 26, 26, g.color, '#FACC15', true);
   }
 
+  // Each pilot rides a little flying sleigh that banks with their steering: nose down flying right,
+  // rearing back flying left, the way the phone tilts (the steer value arrives 30 times a second; the
+  // ease keeps the roll smooth at the screen's frame rate).
   const pilots = (state.pilots as Array<Record<string, unknown>>) || [];
-  for (const p of pilots) {
+  const craft = Math.max(0.8, Math.min(1.2, Math.min(w / 1280, h / 720)));
+  pilots.forEach((p, idx) => {
     const px = Number(p.x) * w;
     const py = Number(p.y) * h;
-    drawPlayerToken(ctx, px, py, 21, String(p.color), String(p.name), {
+    const bank = easeToward(mirrorSlot('chimney', String(p.playerId), time * 1000), 0, Math.max(-1, Math.min(1, Number(p.steer) || 0)), 70);
+    ctx.save();
+    ctx.translate(px, py + 24);
+    ctx.rotate(bank * 0.3);
+    ctx.translate(bank * 5, -24 + Math.sin(time * 2.4 + idx * 1.9) * 2.5);
+    ctx.save();
+    ctx.scale(craft, craft);
+    drawFlyingSleigh(ctx, String(p.color), time, idx);
+    ctx.restore();
+    drawPlayerToken(ctx, 0, 0, 21, String(p.color), String(p.name), {
       playerId: String(p.playerId),
       meta,
       badge: `${p.deliveries} GIFTS`,
     });
-  }
+    ctx.restore();
+  });
 }
 
 export function renderCookie(

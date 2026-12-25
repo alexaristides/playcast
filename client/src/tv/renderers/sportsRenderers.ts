@@ -209,7 +209,7 @@ export function renderBowling(
     }
 
     // Glossy 3D pearl bowling ball + motion trail!
-    const rest = mapPoint(ball.x, ball.y);
+    const rest = mapPoint(glide(`bowl-x:${pid}`, ball.x, undefined, 0.3), glide(`bowl-y:${pid}`, ball.y, undefined, 0.3));
     let bx = rest.px;
     let by = rest.py;
     let br = Math.max(10, (n > 6 ? 15 : 21) * rest.scale);
@@ -445,7 +445,10 @@ export function renderTennis(
   }
 
   for (const pl of players) {
-    const { px, py } = mapCourt(Number(pl.x), Number(pl.y));
+    const { px, py } = mapCourt(
+      glide(`tennis-x:${String(pl.playerId)}`, Number(pl.x), undefined, 0.3),
+      glide(`tennis-y:${String(pl.playerId)}`, Number(pl.y), undefined, 0.3)
+    );
     const isTarget = Boolean(pl.isTarget);
     if (isTarget) {
       const pulse = 1 + Math.sin(time * 14) * 0.12;
@@ -508,8 +511,8 @@ export function renderTennis(
 
   // Color-Coded Shot Flight Ribbon Trail + Ball Shadow + Smash/Spin Aura
   if (ball) {
-    const { px, py } = mapCourt(ball.x, ball.y);
-    const lift = ball.z * 165;
+    const { px, py } = mapCourt(glide('tennis-ball-x', ball.x, undefined, 0.25), glide('tennis-ball-y', ball.y, undefined, 0.25));
+    const lift = glide('tennis-ball-z', ball.z, undefined, 0.5) * 165;
 
     if (typeof ball.startX === 'number' && typeof ball.startY === 'number') {
       const sp = mapCourt(ball.startX, ball.startY);
@@ -942,9 +945,9 @@ export function renderGolf(
 
   const golfers = (state.golfers as Array<Record<string, unknown>>) || [];
   for (const g of golfers) {
-    const bx = Number(g.ballX) * w;
-    const by = Number(g.ballY) * h;
-    const bz = Number(g.ballZ || 0);
+    const bx = glide(`golf-x:${String(g.playerId)}`, Number(g.ballX), undefined, 0.2) * w;
+    const by = glide(`golf-y:${String(g.playerId)}`, Number(g.ballY), undefined, 0.2) * h;
+    const bz = Math.max(0, glide(`golf-z:${String(g.playerId)}`, Number(g.ballZ || 0), undefined, 0.5));
     const color = String(g.color);
 
     if (!g.shotTaken) {
@@ -1142,8 +1145,9 @@ export function renderHomeRun(
 
   // Incoming pitch
   if (state.pitchActive) {
-    const z = Number(state.pitchZ ?? 1);
-    const px = Number(state.pitchX ?? 0.5) * w;
+    // The pitch is what the batter times a swing against: it glides at the screen's frame rate.
+    const z = glide('pitch-z', Number(state.pitchZ ?? 1), undefined, 0.5);
+    const px = glide('pitch-x', Number(state.pitchX ?? 0.5), undefined, 0.3) * w;
     const py = h * 0.45 + ((1 - z) * (plateY - h * 0.45)) / 0.85;
     const r = Math.max(6, 7 + (1 - z) * 21);
     const isGolden = Boolean(state.isGolden);

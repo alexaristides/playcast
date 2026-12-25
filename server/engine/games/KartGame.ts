@@ -122,6 +122,11 @@ function ordinal(n: number): string {
   return `${n}${mod10 === 1 ? 'st' : mod10 === 2 ? 'nd' : mod10 === 3 ? 'rd' : 'th'}`;
 }
 
+/** Rounds for the wire. Never -0: JSON turns that into 0, and the TV should see what we sent. */
+function rounded(value: number, digits: number): number {
+  return Number(value.toFixed(digits)) + 0;
+}
+
 function wrapAngle(a: number): number {
   let r = a % (Math.PI * 2);
   if (r > Math.PI) r -= Math.PI * 2;
@@ -167,11 +172,11 @@ export class KartGame extends BaseGame {
         finishTime: 0,
         position: idx + 1,
         // Bots are a touch slower than a clean human lap, each with its own line and its own lapses.
-        botPace: randRange(0.85, 0.94),
+        botPace: randRange(0.8, 0.92),
         botWobble: randRange(7, 20),
         botWobbleRate: randRange(0.5, 1.1),
         botPhase: randRange(0, Math.PI * 2),
-        botSlipIn: randRange(8, 22),
+        botSlipIn: randRange(6, 18),
         botSlipTimer: 0,
       };
       this.playerStatus[p.id] = `Lap 1/${KART_LAPS} · Steer & Boost!`;
@@ -482,13 +487,13 @@ export class KartGame extends BaseGame {
     const bend = Math.abs(KART_TRACK_SAMPLES[trackIndexAt(r.s + look)].k);
     if (r.botSlipTimer > 0) {
       r.botSlipTimer -= dt;
-      steer *= 0.15;
+      steer *= 0.1;
     } else {
       r.botSlipIn -= dt;
       if (r.botSlipIn <= 0) {
         if (bend > 1 / 260) {
-          r.botSlipTimer = randRange(0.5, 0.9);
-          r.botSlipIn = randRange(10, 24);
+          r.botSlipTimer = randRange(0.55, 0.95);
+          r.botSlipIn = randRange(8, 20);
         } else {
           r.botSlipIn = 0.4;
         }
@@ -535,11 +540,11 @@ export class KartGame extends BaseGame {
           playerId: p.id,
           name: p.name,
           color: p.color,
-          x: Number(r.x.toFixed(1)),
-          y: Number(r.y.toFixed(1)),
-          a: Number(r.heading.toFixed(3)),
+          x: rounded(r.x, 1),
+          y: rounded(r.y, 1),
+          a: rounded(r.heading, 3),
           // Live steering (-1..1): the TV turns the front wheels and leans the kart with it.
-          st: Number(r.steerNow.toFixed(2)),
+          st: rounded(r.steerNow, 2),
           v: Math.round(r.speed),
           lap: this.lapOf(r),
           pos: r.position,
@@ -552,10 +557,10 @@ export class KartGame extends BaseGame {
         if (falling) {
           // 0 → 1 over the fall, plus where the balloon is taking the kart.
           const back = trackPointAt(r.respawnS, 0);
-          out.fall = Number(clamp(1 - r.fallTimer / FALL_SECONDS, 0, 1).toFixed(2));
-          out.rx = Number(back.x.toFixed(1));
-          out.ry = Number(back.y.toFixed(1));
-          out.ra = Number(Math.atan2(back.ty, back.tx).toFixed(3));
+          out.fall = rounded(clamp(1 - r.fallTimer / FALL_SECONDS, 0, 1), 2);
+          out.rx = rounded(back.x, 1);
+          out.ry = rounded(back.y, 1);
+          out.ra = rounded(Math.atan2(back.ty, back.tx), 3);
         }
         return out;
       }),

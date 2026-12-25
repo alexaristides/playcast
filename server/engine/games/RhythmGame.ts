@@ -52,12 +52,14 @@ export class RhythmGame extends BaseGame {
 
     const lane = clamp(Math.round(safeNumber(packet.lane, 1)), 0, 2) as 0 | 1 | 2;
 
-    // Find closest unhit note in this lane
+    // Find closest unhit note in this lane, with each note where this player saw it when they
+    // tapped (the picture reaches their TV late, and the tap takes time to get here).
+    const seenBack = this.noteSpeed() * this.lagFor(playerId);
     let best: BeatNote | null = null;
     let bestErr = 999;
     for (const n of this.notes) {
       if (n.lane !== lane || n.hitBy.has(playerId)) continue;
-      const err = Math.abs(n.y - this.hitLineY);
+      const err = Math.abs(n.y - seenBack - this.hitLineY);
       if (err < bestErr) {
         bestErr = err;
         best = n;
@@ -96,9 +98,14 @@ export class RhythmGame extends BaseGame {
     this.playerStatus[playerId] = d.combo >= 6 ? `🔥 ${d.combo}x Combo!` : `${d.lastJudge}`;
   }
 
+  /** How fast the notes fall right now, in lane heights per second. */
+  private noteSpeed(): number {
+    return 0.42 + (this.elapsed / this.duration) * 0.22;
+  }
+
   protected onTick(dt: number): void {
     const progress = this.elapsed / this.duration;
-    const noteSpeed = 0.42 + progress * 0.22;
+    const noteSpeed = this.noteSpeed();
     const spawnInterval = Math.max(0.38, 0.78 - progress * 0.34);
 
     this.spawnTimer -= dt;
@@ -119,7 +126,8 @@ export class RhythmGame extends BaseGame {
     for (let i = this.notes.length - 1; i >= 0; i--) {
       const n = this.notes[i];
       n.y += noteSpeed * dt;
-      if (n.y > 1.04) {
+      // A note stays hittable a moment after it leaves the lane, for taps that are still on their way.
+      if (n.y > 1.04 + noteSpeed * this.maxLag((id) => !n.hitBy.has(id))) {
         // Players who missed lose combo
         for (const d of Object.values(this.dancers)) {
           if (!n.hitBy.has(d.playerId) && d.combo > 0) {

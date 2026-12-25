@@ -45,6 +45,7 @@ export class PlaycastSocket {
   private intentionalClose = false;
   private lastMessageAt = 0;
   private pingSentAt = 0;
+  private rttSamples = 0;
   /** Smoothed round trip to the server in ms (0 until measured). The TV uses it to keep live motion in step. */
   public rttMs = 0;
   private reconnectAttempt = 0;
@@ -122,8 +123,7 @@ export class PlaycastSocket {
             if (this.ws === ws && this.lastMessageAt === graceMark) this.dropAndReconnect();
           }, 2_000);
         }
-        this.pingSentAt = performance.now();
-        this.sendRaw({ e: 'ping' });
+        this.sendPing();
       }
     };
     document.addEventListener('visibilitychange', wake);
@@ -192,6 +192,11 @@ export class PlaycastSocket {
       this.reconnectAttempt = 0;
       this.lastMessageAt = Date.now();
       this.startPing();
+      // Measure this connection's delay straight away (see sendPing).
+      this.rttSamples = 0;
+      setTimeout(() => {
+        if (this.ws === ws) this.sendPing();
+      }, 250);
       // Flush queued frames
       const pending = this.queue.splice(0, this.queue.length);
       for (const frame of pending) {
@@ -219,7 +224,16 @@ export class PlaycastSocket {
             if (this.pingSentAt > 0) {
               const rtt = performance.now() - this.pingSentAt;
               this.pingSentAt = 0;
-              if (rtt >= 0 && rtt < 2000) this.rttMs = this.rttMs > 0 ? this.rttMs * 0.6 + rtt * 0.4 : rtt;
+              if (rtt >= 0 && rtt < 2000) {
+                const first = this.rttMs === 0;
+                this.rttMs = first ? rtt : this.rttMs * 0.6 + rtt * 0.4;
+                // Tell the server straight away rather than at the next heartbeat: it allows for this
+                // delay when it judges a timed swing.
+                if (first || this.rttSamples < 3) {
+                  this.rttSamples += 1;
+                  setTimeout(() => this.sendPing(), 350);
+                }
+              }
             }
             return;
           }
@@ -314,6 +328,13 @@ export class PlaycastSocket {
     }
   }
 
+  /** Heartbeat. Carries the last measured round trip so the server knows how late this screen runs. */
+  private sendPing(): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.pingSentAt = performance.now();
+    this.sendRaw(this.rttMs > 0 ? { e: 'ping', p: { rtt: Math.round(this.rttMs) } } : { e: 'ping' });
+  }
+
   private startPing(): void {
     this.stopPing();
     this.pingTimer = setInterval(() => {
@@ -324,8 +345,7 @@ export class PlaycastSocket {
         this.dropAndReconnect();
         return;
       }
-      this.pingSentAt = performance.now();
-      this.sendRaw({ e: 'ping' });
+      this.sendPing();
     }, HEARTBEAT_MS);
   }
 

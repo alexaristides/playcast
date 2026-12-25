@@ -437,7 +437,7 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
       console.log('╠════════════════════════════════════════════════════════════╣');
       console.log(`║  TV Screen:      http://localhost:${String(actualPort).padEnd(24)} ║`);
       console.log(`║  Phone Join URL: ${(liveNet.joinBaseUrl + '/play').padEnd(40)} ║`);
-      console.log(`║  20 Games Ready  |  2–8 Players  |  Phones as Controllers  ║`);
+      console.log(`║  21 Games Ready  |  2–8 Players  |  Phones as Controllers  ║`);
       console.log('╚════════════════════════════════════════════════════════════╝');
       console.log(qr);
     }

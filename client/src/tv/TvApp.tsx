@@ -54,7 +54,7 @@ import { PodiumView } from './PodiumView';
 import { GameCanvas } from './renderers/GameCanvas';
 import { ingestPose, setPoseNetworkDelay } from './livePose';
 
-/** Rich Nintendo box-art poster gradients for all 20 games */
+/** Rich Nintendo box-art poster gradients for all 21 games */
 const GAME_POSTER_BG: Record<GameId, string> = {
   bowling: 'linear-gradient(145deg, #2563EB 0%, #1E40AF 55%, #0F172A 100%)',
   tennis: 'linear-gradient(145deg, #10B981 0%, #047857 58%, #064E3B 100%)',
@@ -497,7 +497,7 @@ export const TvApp: React.FC = () => {
               <div className="p-4 rounded-2xl bg-amber-500/18 border-2 border-amber-300/35 space-y-1.5">
                 <div className="font-display font-bold text-amber-200 text-base">3. Couch VIP Remote</div>
                 <p className="text-xs text-white/90 leading-relaxed font-semibold">
-                  Player 1 automatically gets the <strong>VIP Remote</strong> right on their phone — launch Christmas Board, Cups, or any of the 20 games from across the room!
+                  Player 1 automatically gets the <strong>VIP Remote</strong> right on their phone — launch Christmas Board, Cups, or any of the 21 games from across the room!
                 </p>
               </div>
               <div className="p-4 rounded-2xl bg-rose-500/18 border-2 border-rose-300/35 space-y-1.5">
@@ -564,7 +564,7 @@ export const TvApp: React.FC = () => {
                     isLight ? 'text-slate-800 drop-shadow-[0_1px_0_rgba(255,255,255,0.9)]' : 'text-amber-100/95 game-stroke-sm'
                   }`}
                 >
-                  20 Motion Games · 2–8 Players · Any Screen (TV, Laptop, iPad or Monitor) + Phones!
+                  21 Motion Games · 2–8 Players · Any Screen (TV, Laptop, iPad or Monitor) + Phones!
                 </p>
               </div>
             </div>
@@ -850,8 +850,8 @@ export const TvApp: React.FC = () => {
                     }`}
                   >
                     <Gamepad2 className="w-4 h-4 shrink-0" />
-                    <span className="sm:hidden">All 20 Games</span>
-                    <span className="hidden sm:inline">All 20 Games Library</span>
+                    <span className="sm:hidden">All 21 Games</span>
+                    <span className="hidden sm:inline">All 21 Games Library</span>
                   </button>
                 </div>
 
@@ -976,7 +976,7 @@ export const TvApp: React.FC = () => {
                         onClick={() => setLobbyTab('games')}
                         className={`text-xs font-black hover:underline ${isLight ? 'text-blue-700' : 'text-amber-300'}`}
                       >
-                        Browse all 20 games →
+                        Browse all 21 games →
                       </button>
                     </div>
                     <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
@@ -1007,7 +1007,7 @@ export const TvApp: React.FC = () => {
                 </div>
               )}
 
-              {/* TAB 2: ALL 20 COLORFUL GAME CARTRIDGE POSTERS */}
+              {/* TAB 2: ALL 21 COLORFUL GAME CARTRIDGE POSTERS */}
               {lobbyTab === 'games' && (
                 <div className="console:flex-1 flex flex-col console:min-h-0">
                   {/* Chunky Category Filter Pills */}
@@ -1023,7 +1023,7 @@ export const TvApp: React.FC = () => {
                       }`}
                     >
                       <Gamepad2 className="w-3.5 h-3.5" />
-                      <span>All 20 Games</span>
+                      <span>All 21 Games</span>
                     </button>
                     {(['sports', 'party', 'skill', 'holiday'] as GameCategory[]).map((cat) => (
                       <button

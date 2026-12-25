@@ -1,4 +1,6 @@
 import { drawCalloutPill, drawPlayerToken, drawRoundedRect, drawWrappedGift, type PlayerMetaMap } from './renderUtils';
+import { axisFromAngles, heldPose } from './poseDraw';
+import { drawMitten, drawArm, easeToward, mirrorSlot, pullLean } from './poseDrawExtra';
 
 /**
  * Aspect of the play field for the top-down arena games (Coin Rush, Hot Potato, Snowball,
@@ -499,7 +501,7 @@ export function renderTugOfWar(
   h: number,
   state: Record<string, unknown>,
   _scores: Record<string, number>,
-  _time: number,
+  time: number,
   meta: PlayerMetaMap
 ): void {
   // Dramatic twilight mountain canyon
@@ -609,25 +611,59 @@ export function renderTugOfWar(
   const lefts = pullers.filter((p) => Number(p.team) === 0);
   const rights = pullers.filter((p) => Number(p.team) === 1);
 
-  lefts.forEach((p, idx) => {
-    const px = w * 0.33 - idx * 72 + ropePos * 35 + (Boolean(p.pulling) ? -10 : 0);
-    const py = h * 0.57 + (idx % 2) * 44;
-    drawPlayerToken(ctx, px, py, 22, String(p.color), String(p.name), {
-      playerId: String(p.playerId),
+  // Each puller leans with their player's phone, live: heaving the phone back (top end swinging up
+  // and toward the player) leans them away from the middle with both arms hauling the rope taut;
+  // relaxing stands them back up. Touch players and bots lean from the pull / slip flags instead.
+  const nowMs = time * 1000;
+  const drawPuller = (p: Record<string, unknown>, baseX: number, py: number, towardMiddle: 1 | -1) => {
+    const id = String(p.playerId);
+    const color = String(p.color);
+    const r = 22;
+    const slot = mirrorSlot('tugofwar', id, nowMs);
+    const heave = easeToward(slot, 0, p.pulling ? 1 : 0, 45, 170);
+    const slip = easeToward(slot, 1, p.slipping ? 1 : 0, 50, 220);
+    const cannedLift = 0.3 + heave * 1.15 - slip * 0.55 + Math.sin(time * 1.9 + baseX * 0.05) * 0.03;
+    const pose = heldPose(id, { axis: axisFromAngles(0, cannedLift) });
+    // The phone's lean, plus a tug for every pull the server counted and a lurch forward on a slip.
+    let lean = pullLean(pose.axis);
+    lean += 0.3 * heave * (1 - Math.max(0, Math.min(1, lean))) - 0.3 * slip;
+    const back = Math.max(0, lean);
+    const cx = baseX - towardMiddle * lean * r * 1.25;
+    const cy = py + back * r * 0.3;
+    const tilt = -towardMiddle * lean * 0.3 + Math.sin(time * 24) * 0.12 * slip;
+
+    // Hands on the rope just in front of the puller; they drag it back a little as the puller heaves.
+    const gripA = baseX + towardMiddle * (r + 13 - back * 5);
+    const gripB = gripA + towardMiddle * 12;
+    const sag = (1 - Math.min(1, back)) * 6 + slip * 5;
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    for (let arm = 0; arm < 2; arm++) {
+      // Shoulders sit low on the token's front, and turn with it.
+      const lx = towardMiddle * r * (arm === 0 ? 0.35 : 0.8);
+      const ly = r * (arm === 0 ? 0.55 : 0.2);
+      drawArm(ctx, cx + lx * cosT - ly * sinT, cy + lx * sinT + ly * cosT, arm === 0 ? gripA : gripB, ropeY, sag, color, 5);
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    drawPlayerToken(ctx, 0, 0, r, color, String(p.name), {
+      playerId: id,
       meta,
       highlight: Boolean(p.pulling),
       badge: String(p.lastCallout || '') || undefined,
     });
+    ctx.restore();
+    drawMitten(ctx, gripA, ropeY, 6, color);
+    drawMitten(ctx, gripB, ropeY, 6, color);
+  };
+
+  lefts.forEach((p, idx) => {
+    drawPuller(p, w * 0.33 - idx * 72 + ropePos * 35, h * 0.57 + (idx % 2) * 44, 1);
   });
 
   rights.forEach((p, idx) => {
-    const px = w * 0.67 + idx * 72 + ropePos * 35 + (Boolean(p.pulling) ? 10 : 0);
-    const py = h * 0.57 + (idx % 2) * 44;
-    drawPlayerToken(ctx, px, py, 22, String(p.color), String(p.name), {
-      playerId: String(p.playerId),
-      meta,
-      highlight: Boolean(p.pulling),
-      badge: String(p.lastCallout || '') || undefined,
-    });
+    drawPuller(p, w * 0.67 + idx * 72 + ropePos * 35, h * 0.57 + (idx % 2) * 44, -1);
   });
 }

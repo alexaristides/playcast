@@ -2,7 +2,7 @@ import React from 'react';
 import type { GameId } from '@shared/types';
 
 /**
- * Custom Nintendo × Apple-grade layered SVG emblems for ALL 20 games & key UI icons.
+ * Custom Nintendo × Apple-grade layered SVG emblems for all the games & key UI icons.
  * Zero raw OS emoji — crisp at 4K OLED TV and Retina iPhone resolutions!
  */
 export const GameEmblem: React.FC<{ gameId: GameId; size?: number; className?: string }> = ({

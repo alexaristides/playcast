@@ -188,7 +188,10 @@ export class TennisGame extends BaseGame {
     if (this.ball.targetPlayerId !== playerId) return;
 
     // Wii Sports Tennis timing window (0.44..1.14) — early pulls cross, center smashes, late pushes line!
-    const timingDelta = this.ball.progress - 0.86; // negative = early, 0 = sweet spot, positive = late
+    // Judged against the ball as this player saw it when they swung, not as it is now: the picture
+    // takes time to reach their TV and the swing takes time to get back (see BaseGame.lagFor).
+    const seenProgress = this.ball.progress - this.lagFor(playerId) / this.ball.flightDuration;
+    const timingDelta = seenProgress - 0.86; // negative = early, 0 = sweet spot, positive = late
     const timingErr = Math.abs(timingDelta);
 
     // If defender was forced way out of position by a sharp corner winner, require slightly tighter reach!
@@ -351,12 +354,17 @@ export class TennisGame extends BaseGame {
 
     // Distinct vertical arc per shot type (High Lob vs Low Blazing Smash vs Topspin Dip)
     const peakZ = this.ball.isLob ? 0.72 : this.ball.isSmash ? 0.22 : this.ball.shotType === 'topspin' ? 0.34 : 0.42;
-    this.ball.z =
+    this.ball.z = Math.max(
+      0,
       t < 0.74
         ? Math.sin((t / 0.74) * Math.PI) * peakZ
-        : Math.sin(((t - 0.74) / 0.36) * Math.PI) * (this.ball.shotType === 'topspin' ? 0.22 : 0.15);
+        : Math.sin(((t - 0.74) / 0.36) * Math.PI) * (this.ball.shotType === 'topspin' ? 0.22 : 0.15)
+    );
 
-    if (this.ball.progress >= 1.12) {
+    // The ball is lost once it is past the receiver. A swing made as it passed on their TV is still
+    // on its way here, so the point waits for exactly that long before it is awarded.
+    const lostAt = 1.12 + this.lagFor(this.ball.targetPlayerId) / this.ball.flightDuration;
+    if (this.ball.progress >= lostAt) {
       const hitter = this.courtPlayers[this.ball.lastHitterId];
       const missed = this.courtPlayers[this.ball.targetPlayerId];
       if (hitter) {

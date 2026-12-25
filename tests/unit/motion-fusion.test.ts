@@ -601,6 +601,225 @@ describe('Motion engine: live pose for the TV', () => {
   });
 });
 
+describe('Motion engine: bowls and casts teach the phone where the TV is', () => {
+  // The simulator's world is [east, north, up] with the TV to the north. A player facing the TV
+  // swings their arm in the north / up plane, which is a rotation about the east axis.
+  const yawOf = (axis: readonly number[]): number => (Math.atan2(axis[0], axis[2]) * 180) / Math.PI;
+  /** How far to the right of the real TV the engine believes the TV to be, in degrees. */
+  const beliefError = (phone: SimPhone): number => {
+    const R = phone.pose;
+    const trueAxis: V3 = [R[0][1], R[2][1], R[1][1]];
+    let d = yawOf(trueAxis) - yawOf(phone.engine.getPose()!.axis);
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    return d;
+  };
+
+  /** A phone on an arm. `armAngle` 0 = as gripped, positive = swung forward and up toward the TV. */
+  class Arm {
+    public angle = 0;
+    constructor(public phone: SimPhone, public grip: M3, public profile: SwingProfile) {}
+    /** Swing to `toAngle` with a smooth speed profile peaking at `peakRate` deg/s. */
+    swing(toAngle: number, peakRate: number, onFrame?: () => void): void {
+      const span = toAngle - this.angle;
+      const frames = Math.max(3, Math.round(Math.abs(span) / (peakRate * 0.016 * (2 / Math.PI))));
+      let envSum = 0;
+      for (let f = 0; f < frames; f++) envSum += Math.sin(((f + 0.5) / frames) * Math.PI);
+      for (let f = 0; f < frames; f++) {
+        const step = (span * Math.sin(((f + 0.5) / frames) * Math.PI)) / envSum;
+        this.angle += step;
+        this.phone.pose = mul(rotX(this.angle), this.grip);
+        this.phone.frame(this.profile, [step / 0.016, 0, 0]);
+        onFrame?.();
+      }
+    }
+    rest(frames = 25, onFrame?: () => void): void {
+      for (let f = 0; f < frames; f++) {
+        this.phone.frame(this.profile);
+        onFrame?.();
+      }
+    }
+    /** One bowl: back-swing, forward swing, let go near the front, follow through, lower the arm. */
+    bowl(): SwingResult | null {
+      this.phone.engine.beginHold(this.phone.t);
+      this.swing(-40, 150);
+      this.swing(35, 520);
+      const res = this.phone.engine.releaseHold('bowling', this.phone.t + 4);
+      this.swing(55, 200);
+      this.rest();
+      this.swing(0, 110);
+      this.rest(10);
+      return res;
+    }
+    /** One cast: rod up and back over the shoulder, then flicked forward. */
+    cast(): void {
+      this.swing(60, 140);
+      this.swing(-25, 620);
+      this.rest();
+      this.swing(0, 110);
+      this.rest(10);
+    }
+  }
+
+  /** A player who really faces the TV, but whose phone was zeroed while turned `offBy` degrees right. */
+  const start = (platform: Platform, offBy: number, profile: SwingProfile, tilt = 15): Arm => {
+    const grip = turnRight(tiltedBack(tilt), offBy);
+    const phone = new SimPhone(platform, grip);
+    phone.settle(profile);
+    return new Arm(phone, grip, profile);
+  };
+
+  it('starts out wrong by however far the player was turned when the phone was zeroed', () => {
+    const arm = start('ios', 60, 'bowling');
+    expect(beliefError(arm.phone)).toBeGreaterThan(57);
+    expect(beliefError(arm.phone)).toBeLessThan(63);
+  });
+
+  it('pulls a badly wrong start most of the way in on the first bowl and settles within three, on both platforms', () => {
+    for (const platform of BOTH) {
+      for (const offBy of [60, -75, 100]) {
+        const arm = start(platform, offBy, 'bowling');
+        expect(arm.bowl(), `${platform} ${offBy}`).not.toBeNull();
+        expect(Math.abs(beliefError(arm.phone)), `${platform} ${offBy} after 1`).toBeLessThan(Math.abs(offBy) - 30);
+        arm.bowl();
+        arm.bowl();
+        // One bowl corrects at most 45 degrees, so the worst start here needs the third to get close.
+        expect(Math.abs(beliefError(arm.phone)), `${platform} ${offBy} after 3`).toBeLessThan(offBy === 100 ? 14 : 12);
+        arm.bowl();
+        expect(Math.abs(beliefError(arm.phone)), `${platform} ${offBy} after 4`).toBeLessThan(11);
+      }
+    }
+  });
+
+  it('leaves a good start alone, bowl after bowl', () => {
+    const arm = start('android', 5, 'bowling');
+    const before = beliefError(arm.phone);
+    for (let i = 0; i < 6; i++) arm.bowl();
+    expect(Math.abs(beliefError(arm.phone) - before)).toBeLessThan(1.5);
+  });
+
+  it('works the same in a hanging bowling grip, where the top end points at the floor', () => {
+    // Screen toward the player's leg: zeroed like this the phone believes the TV is a quarter turn away.
+    const phone = new SimPhone('ios', HANG_SCREEN_LEFT);
+    phone.settle('bowling');
+    const arm = new Arm(phone, HANG_SCREEN_LEFT, 'bowling');
+    const pointing = (): number => {
+      // Bring the arm forward and level so the top end (hanging below the hand) has a direction to read.
+      arm.swing(50, 110);
+      arm.rest(5);
+      const e = Math.abs(beliefError(phone));
+      arm.swing(0, 110);
+      arm.rest(5);
+      return e;
+    };
+    expect(pointing()).toBeGreaterThan(60);
+    for (let i = 0; i < 4; i++) arm.bowl();
+    expect(pointing()).toBeLessThan(15);
+  });
+
+  it('eases the correction in, so the picture on the TV never jumps', () => {
+    const arm = start('ios', 70, 'bowling');
+    let last = beliefError(arm.phone);
+    let biggestStep = 0;
+    const watch = (): void => {
+      const now = beliefError(arm.phone);
+      biggestStep = Math.max(biggestStep, Math.abs(now - last));
+      last = now;
+    };
+    arm.phone.engine.beginHold(arm.phone.t);
+    arm.swing(-40, 150, watch);
+    arm.swing(35, 520, watch);
+    arm.phone.engine.releaseHold('bowling', arm.phone.t + 4);
+    arm.swing(55, 200, watch);
+    arm.rest(40, watch);
+    expect(70 - Math.abs(last)).toBeGreaterThan(30); // it did correct
+    expect(biggestStep).toBeLessThan(8); // degrees per 16 ms frame
+  });
+
+  it('is not fooled by letting go on the back-swing', () => {
+    const arm = start('android', 20, 'bowling');
+    const before = beliefError(arm.phone);
+    arm.phone.engine.beginHold(arm.phone.t);
+    arm.swing(-60, 420);
+    arm.phone.engine.releaseHold('bowling', arm.phone.t + 4);
+    arm.rest();
+    arm.swing(0, 110);
+    arm.rest();
+    expect(Math.abs(beliefError(arm.phone) - before)).toBeLessThan(1.5);
+  });
+
+  it('learns from a fishing cast too, which turns the other way', () => {
+    for (const platform of BOTH) {
+      const arm = start(platform, -55, 'fishing', 40);
+      arm.cast();
+      expect(arm.phone.swings.length, platform).toBeGreaterThan(0);
+      expect(Math.abs(beliefError(arm.phone)), `${platform} after 1`).toBeLessThan(30);
+      arm.cast();
+      arm.cast();
+      expect(Math.abs(beliefError(arm.phone)), platform).toBeLessThan(14);
+    }
+  });
+
+  it('is not fooled by yanking the rod up to hook or reel a fish, however often', () => {
+    const arm = start('ios', 40, 'fishing', 30);
+    const before = beliefError(arm.phone);
+    for (let i = 0; i < 6; i++) {
+      arm.swing(50, 420); // sharp yank up and back
+      arm.rest(8);
+      arm.swing(0, 90); // rod eased back down
+      arm.rest(8);
+    }
+    expect(arm.phone.swings.length).toBeGreaterThan(2);
+    // Easing the rod back down is itself a gentle move toward the TV, so it may only ever help.
+    expect(Math.abs(beliefError(arm.phone))).toBeLessThanOrEqual(Math.abs(before) + 1.5);
+  });
+
+  it('never moves the heading for golf, tennis or bat swings, which cannot say where the TV is', () => {
+    // Golf: an arm swing like a bowl, but golfers stand side-on to the screen.
+    const golfer = start('ios', 50, 'golf');
+    const golfBefore = beliefError(golfer.phone);
+    for (let i = 0; i < 3; i++) {
+      golfer.phone.engine.beginHold(golfer.phone.t);
+      golfer.swing(-40, 150);
+      golfer.swing(35, 520);
+      expect(golfer.phone.engine.releaseHold('golf', golfer.phone.t + 4)).not.toBeNull();
+      golfer.rest();
+      golfer.swing(0, 110);
+      golfer.rest(10);
+    }
+    expect(Math.abs(beliefError(golfer.phone) - golfBefore)).toBeLessThan(1.5);
+
+    // Racket and bat: the same arm movement must change nothing either.
+    for (const profile of ['tennis', 'bat'] as SwingProfile[]) {
+      const player = start('android', 50, profile);
+      const before = beliefError(player.phone);
+      for (let i = 0; i < 3; i++) {
+        player.swing(-40, 150);
+        player.swing(35, 700);
+        player.rest();
+        player.swing(0, 110);
+        player.rest(10);
+      }
+      expect(player.phone.swings.length, profile).toBeGreaterThan(0);
+      expect(Math.abs(beliefError(player.phone) - before), profile).toBeLessThan(1.5);
+    }
+  });
+
+  it('starts afresh on a Zero or Ready tap, dropping any correction still being eased in', () => {
+    const arm = start('ios', 80, 'bowling');
+    arm.phone.engine.beginHold(arm.phone.t);
+    arm.swing(-40, 150);
+    arm.swing(35, 520);
+    arm.phone.engine.releaseHold('bowling', arm.phone.t + 4);
+    arm.rest(5); // the swing has been read, the correction has barely begun
+    arm.phone.engine.zeroHeading();
+    arm.rest(2);
+    const fresh = beliefError(arm.phone);
+    arm.rest(40);
+    expect(Math.abs(beliefError(arm.phone) - fresh)).toBeLessThan(0.5);
+  });
+});
+
 describe('Server tennis placement', () => {
   it('places 1v1 Wii Tennis shots accurately into Left vs Right corners and sprints defenders across the court', () => {
     const players: PlayerProfile[] = [0, 1].map((i) => ({

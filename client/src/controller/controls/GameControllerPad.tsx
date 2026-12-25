@@ -482,6 +482,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <div data-testid="phone-intro-countdown" className="text-center text-[12px] font-bold opacity-80">
             {iAmReady ? `Waiting for the others · starts in ${secs}s` : `Starts in ${secs}s, or as soon as everyone is ready`}
           </div>
+          {usingMotion && !iAmReady && (
+            <div data-testid="phone-intro-face-tv" className="text-center text-[11px] font-semibold opacity-70">
+              Point your phone at the TV, then tap Ready. That tells the TV which way you are facing.
+            </div>
+          )}
           {player.isVip && (
             <button
               type="button"

@@ -238,6 +238,8 @@ export class SleighGame extends BaseGame {
           dist: Math.round(r.dist),
           relY: Number(clamp(relYOf(r.dist), 0.08, 0.96).toFixed(3)),
           pct: Math.min(100, Math.round((r.dist / TRACK_LENGTH) * 100)),
+          // How hard the racer is steering right now (-1..1), so the TV can bank the sleigh with the phone.
+          steer: r.finishedRank !== null ? 0 : Number(r.steer.toFixed(2)) + 0,
           turbo: r.turboTimer > 0,
           turboEnergy: Math.round(r.turboEnergy),
           slowed: r.slowTimer > 0,

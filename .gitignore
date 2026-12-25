@@ -5,3 +5,4 @@ test-artifacts/
 *.log
 .DS_Store
 Thumbs.db
+.wrangler/

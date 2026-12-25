@@ -201,6 +201,8 @@ export class ChimneyGame extends BaseGame {
           avatarId: p.avatarId,
           x: Number(pl.x.toFixed(3)),
           y: Number(pl.y.toFixed(3)),
+          // How hard the pilot is steering right now (-1..1), so the TV can bank the sleigh with the phone.
+          steer: Number(pl.steer.toFixed(2)) + 0,
           deliveries: pl.deliveries,
         };
       }),

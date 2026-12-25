@@ -223,3 +223,32 @@ describe('Server relay of live phone poses', () => {
     plain.shutdown();
   });
 });
+
+describe('60 fps glide for values that arrive 30 times a second', () => {
+  it('moves smoothly between updates and does not trail behind a steady mover', async () => {
+    const { glide } = await import('../../client/src/tv/renderers/poseDraw.js');
+    let value = 0;
+    let shown = 0;
+    let biggestStep = 0;
+    let last = 0;
+    for (let t = 1000; t < 1600; t += 8) {
+      if ((t - 1000) % 32 === 0) value += 3.2; // +100 per second, in 30 Hz steps
+      shown = glide('steady', value, t);
+      if (t > 1200) biggestStep = Math.max(biggestStep, Math.abs(shown - last));
+      last = shown;
+    }
+    // Frames are 8 ms apart: a smooth mover covers about 0.8 per frame, never the raw 3.2 jump.
+    expect(biggestStep).toBeLessThan(1.6);
+    // And it is level with the truth, not a tick behind it.
+    expect(Math.abs(shown - (value + 0))).toBeLessThan(3.2);
+  });
+
+  it('settles exactly on a value that stops, and shows a reset at once', async () => {
+    const { glide } = await import('../../client/src/tv/renderers/poseDraw.js');
+    let shown = 0;
+    for (let t = 2000; t < 2200; t += 16) shown = glide('stopper', Math.min(10, (t - 2000) / 10), t);
+    for (let t = 2200; t < 2500; t += 16) shown = glide('stopper', 10, t);
+    expect(shown).toBeCloseTo(10, 3);
+    expect(glide('stopper', -50, 2516, 5)).toBe(-50);
+  });
+});

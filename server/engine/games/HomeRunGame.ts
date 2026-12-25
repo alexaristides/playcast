@@ -79,7 +79,10 @@ export class HomeRunGame extends BaseGame {
     const b = this.batters[playerId];
     if (!b || b.swungThisPitch || !this.pitchActive) return;
 
-    if (this.pitchZ > COMMIT_Z) {
+    // Where the ball was when this batter swung at it on their own TV (see BaseGame.lagFor).
+    const seenZ = this.pitchZ + PITCHES[this.pitchIdx].speed * this.lagFor(playerId);
+
+    if (seenZ > COMMIT_Z) {
       // Wind-up while the ball has barely left the mound: show the waggle, but don't burn the pitch.
       if (b.swingAnim <= 0) b.swingAnim = 0.2;
       this.playerStatus[playerId] = 'Wait for it… swing at the plate!';
@@ -90,7 +93,7 @@ export class HomeRunGame extends BaseGame {
     b.swingAnim = 0.4;
     const spec = PITCHES[this.pitchIdx];
     const mult = spec.golden ? 2 : 1;
-    const err = Math.abs(this.pitchZ - SWEET_Z);
+    const err = Math.abs(seenZ - SWEET_Z);
 
     if (err <= 0.055) {
       const dist = Math.round(randRange(430, 495));
@@ -116,7 +119,7 @@ export class HomeRunGame extends BaseGame {
       b.ballFlight = { active: true, x: 0.5, y: 0.82, vx: randRange(-0.5, 0.5), vy: -0.62, isHr: false };
       this.emitSound('hit');
     } else {
-      b.lastCallout = this.pitchZ > SWEET_Z ? 'EARLY SWING!' : 'LATE SWING!';
+      b.lastCallout = seenZ > SWEET_Z ? 'EARLY SWING!' : 'LATE SWING!';
       this.emitSound('wrong');
     }
     this.playerStatus[playerId] = b.lastCallout;
@@ -159,7 +162,9 @@ export class HomeRunGame extends BaseGame {
     this.pitchZ -= spec.speed * dt;
     this.pitchX = 0.5 + Math.sin((1 - this.pitchZ) * Math.PI) * spec.curve;
 
-    if (this.pitchZ <= -0.16) {
+    // The pitch stays live a moment longer for batters whose swing is still on its way here.
+    const stillSwinging = this.maxLag((id) => !this.batters[id]?.swungThisPitch);
+    if (this.pitchZ <= -0.16 - spec.speed * stillSwinging) {
       this.pitchActive = false;
       this.pitchIdx += 1;
       this.pitchDelay = 1.45;

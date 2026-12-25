@@ -733,7 +733,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
               <div className="text-xs font-black uppercase tracking-wider opacity-75 pt-2 flex items-center gap-1.5">
                 <Gamepad2 className="w-4 h-4 text-sky-400" />
-                <span>Quick-Launch Any of 20 Games</span>
+                <span>Quick-Launch Any of 21 Games</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {GAMES.map((g) => (

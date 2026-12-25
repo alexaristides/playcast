@@ -22,6 +22,8 @@ export function handleClientEvent(
 
   if (event === 'ping') {
     cb.sendToClient('pong', {});
+    // The client reports the round trip it measured on its last heartbeat.
+    if (payload.rtt !== undefined) roomManager.getRoomBySocket(socketId)?.noteLatency(socketId, payload.rtt);
     return;
   }
 

@@ -187,7 +187,59 @@ interface SwingFrame {
   lift: number;
   /** Wrist twist about the phone's long axis, +clockwise, deg/s */
   twist: number;
+  /**
+   * Which way an upright arm swing (a bowl, a cast) is heading across the room at this instant,
+   * measured against where the TV is believed to be: [to the right of it, toward it]. Signed for an
+   * under-arm swing; an over-arm cast turns the other way, so it reads negated.
+   */
+  arcR: number;
+  arcF: number;
 }
+
+/**
+ * How a game's swings teach the phone where the TV is. Players bowl and cast at the screen, so when
+ * such a swing clearly went somewhere other than where the TV is believed to be, the belief is what
+ * is wrong (the player tapped Ready facing sideways, the phone was hanging by their side when the
+ * game began, or the gyroscope has drifted), and it is turned most of the way toward the swing.
+ *
+ * Only swings in an upright arc are used. The plane of that arc points at the TV whether the whole
+ * arm swings or just the wrist, however the phone is gripped, and at every moment of the swing, so
+ * it is a clean reading.
+ *
+ * A bowl is read when the ball is let go, which is the end of the forward swing. A fishing rod goes
+ * both ways (lifted to wind up or to yank a fish, brought down to cast), so only the part where the
+ * top end is coming down, the cast, is read.
+ *
+ * Racket and bat swings are left out on purpose. They turn about the vertical, and an arm swing and
+ * a wrist flick give readings a quarter turn apart for the same shot, so they cannot say where the
+ * TV is. Golf is left out because golfers stand side-on. Those games rely on the Ready tap, the
+ * fresh zero each game, and the Zero button.
+ */
+interface HeadingAlignRule {
+  kind: 'underarm' | 'overarm';
+  /** Disagreement smaller than this is left alone, degrees */
+  deadbandDeg: number;
+  /** Share of the disagreement beyond the dead band that one swing corrects */
+  gain: number;
+  /** Most that one swing may correct, degrees */
+  capDeg: number;
+}
+
+const HEADING_ALIGN: Partial<Record<SwingProfile, HeadingAlignRule>> = {
+  bowling: { kind: 'underarm', deadbandDeg: 8, gain: 0.7, capDeg: 45 },
+  fishing: { kind: 'overarm', deadbandDeg: 8, gain: 0.7, capDeg: 45 },
+};
+/** A swing that seems to go straight away from the TV is a wind-up or a back-swing, not evidence. */
+const ALIGN_MAX_OFF_DEG = 150;
+/**
+ * A swing is reported the instant it is recognised, which can be before its fastest part. So it is
+ * read a moment later, once the whole of it is in the buffer.
+ */
+const ALIGN_DELAY_MS: Record<HeadingAlignRule['kind'], number> = { underarm: 60, overarm: 150 };
+/** The swing must be at least this fast at its peak, deg/s */
+const ALIGN_MIN_SWEEP = 140;
+/** A correction is eased in over about this long so the picture never jumps, seconds */
+const ALIGN_EASE_SEC = 0.09;
 
 const LONG_AXIS: Vec3 = [0, 1, 0];
 const SIDE_AXIS: Vec3 = [1, 0, 0];
@@ -368,6 +420,11 @@ export class MotionFusionEngine {
   // against the gyroscope and keeping it level with gravity. Null until the next reading sets it.
   private headingRef: Vec3 | null = null;
   private poseReady = false;
+  // Correction to the heading still to be eased in, radians, + = the TV is further to the right.
+  private pendingAlignRad = 0;
+  // A swing waiting to be read for where it went (see HEADING_ALIGN).
+  private alignProfile: SwingProfile | null = null;
+  private alignDueMs = 0;
 
   // Live telemetry intensity (0..1)
   public liveIntensity = 0;
@@ -409,7 +466,11 @@ export class MotionFusionEngine {
     const soft = Boolean(options?.soft);
     // A manual Zero also makes "the way I am facing now" the direction of the TV. The automatic one
     // leaves it alone: by then the player may already be standing side-on in a batting stance.
-    if (!soft) this.headingRef = null;
+    if (!soft) {
+      this.headingRef = null;
+      this.pendingAlignRad = 0;
+      this.alignProfile = null;
+    }
     this.integratedYawDeg = 0;
     this.smoothSteerX = 0;
     this.smoothAimY = 0;
@@ -448,6 +509,8 @@ export class MotionFusionEngine {
     this.smoothAimY = 0;
     this.headingRef = null;
     this.poseReady = false;
+    this.pendingAlignRad = 0;
+    this.alignProfile = null;
   }
 
   /**
@@ -456,6 +519,8 @@ export class MotionFusionEngine {
    */
   public zeroHeading(): void {
     this.headingRef = null;
+    this.pendingAlignRad = 0;
+    this.alignProfile = null;
   }
 
   /**
@@ -482,8 +547,57 @@ export class MotionFusionEngine {
       const axis: Vec3 = [omegaDegPerSec[0] / rate, omegaDegPerSec[1] / rate, omegaDegPerSec[2] / rate];
       h = rotateAbout(h, axis, -rate * DEG_TO_RAD * dtSec);
     }
+    // A correction learned from the last swing (see HEADING_ALIGN) is eased in, never jumped.
+    if (this.pendingAlignRad !== 0) {
+      const step = this.pendingAlignRad * (1 - Math.exp(-dtSec / ALIGN_EASE_SEC));
+      this.pendingAlignRad = Math.abs(this.pendingAlignRad - step) < 1e-4 ? 0 : this.pendingAlignRad - step;
+      // Turning the reference toward the player's right is a clockwise turn seen from above.
+      h = rotateAbout(h, up, -step);
+    }
     // Gravity is known exactly, so only the heading can drift: keep the reference level.
     this.headingRef = levelPart(h, up) ?? forwardFromGrip(up);
+  }
+
+  /**
+   * After a swing: if it clearly travelled somewhere other than where the TV is believed to be, turn
+   * that belief part of the way toward the swing. Only the picture on the TV depends on it; how the
+   * swing is judged (power, direction, spin) never does.
+   */
+  private alignHeadingToSwing(profile: SwingProfile): void {
+    const rule = HEADING_ALIGN[profile];
+    if (!rule || !this.headingRef) return;
+    let r = 0;
+    let f = 0;
+    let total = 0;
+    let peakSweep = 0;
+    for (const fr of this.ringBuffer) {
+      // A rod is lifted (to wind up a cast, or to yank a fish) as often as it is cast. Only the cast
+      // goes toward the TV, and in a rod grip that is when the top end of the phone is coming down.
+      if (rule.kind === 'overarm' && fr.lift >= 0) continue;
+      // How fast the phone is turning in an upright arc at this instant, deg/s. Weighting by its
+      // square makes the fast, deliberate part of the swing count the most.
+      const rate = Math.hypot(fr.arcR, fr.arcF);
+      const w = rate * rate;
+      r += fr.arcR * w;
+      f += fr.arcF * w;
+      total += rate * w;
+      if (rate > peakSweep) peakSweep = rate;
+    }
+    if (rule.kind === 'overarm') {
+      r = -r;
+      f = -f;
+    }
+    const level = Math.hypot(r, f);
+    // Too gentle to read, or not one clean upright arc: a sideways sweep, or a back-swing and a
+    // forward swing of similar strength cancelling out.
+    if (peakSweep < ALIGN_MIN_SWEEP || !(total > 0) || level < total * 0.6) return;
+    const offBy = Math.atan2(r, f); // + = the swing went to the right of where the TV is believed to be
+    if (Math.abs(offBy) > ALIGN_MAX_OFF_DEG * DEG_TO_RAD) return;
+    const beyond = Math.abs(offBy) - rule.deadbandDeg * DEG_TO_RAD;
+    if (beyond <= 0) return;
+    const correction = Math.sign(offBy) * Math.min(rule.capDeg * DEG_TO_RAD, beyond * rule.gain);
+    // Never let corrections stack up beyond one swing's worth before they have been applied.
+    this.pendingAlignRad = clamp(this.pendingAlignRad + correction, -rule.capDeg * DEG_TO_RAD, rule.capDeg * DEG_TO_RAD);
   }
 
   /** Mark start of Wii B-Trigger grip hold (Bowling ball / Golf club) */
@@ -801,10 +915,30 @@ export class MotionFusionEngine {
     const linMag = Math.hypot(lx, ly, lz);
     const gyroMag = Math.hypot(omega[0], omega[1], omega[2]);
 
+    // Which way this instant of the swing is carrying the hand across the room, against the current
+    // belief of where the TV is (used after the swing to keep that belief honest).
+    let arcR = 0;
+    let arcF = 0;
+    const heading = this.headingRef;
+    if (heading && this.poseReady) {
+      // An arm swinging forward in an upright arc turns about the player's right: up x rotation =
+      // forward. The whole rotation is used, not the twist-free part: when the phone lies across the
+      // swing, the swing itself is a turn about the phone's long axis. Turning about the vertical
+      // (a racket-style sweep) drops out of the cross product by itself.
+      const arc = cross(up, omega);
+      arcR = dot(arc, cross(heading, up));
+      arcF = dot(arc, heading);
+    }
+
     // 4. Ring buffer for Wii B-trigger hold-and-release accuracy
-    this.ringBuffer.push({ t: now, linMag, gyroMag, lat, swingLat, sweep, vert, yaw, lift, twist });
+    this.ringBuffer.push({ t: now, linMag, gyroMag, lat, swingLat, sweep, vert, yaw, lift, twist, arcR, arcF });
     while (this.ringBuffer.length > 0 && now - this.ringBuffer[0].t > 380) {
       this.ringBuffer.shift();
+    }
+    if (this.alignProfile && now >= this.alignDueMs) {
+      const swung = this.alignProfile;
+      this.alignProfile = null;
+      this.alignHeadingToSwing(swung);
     }
 
     // Live telemetry bar (smooth decay)
@@ -988,6 +1122,11 @@ export class MotionFusionEngine {
     }
 
     this.lastFireMs = now;
+    const alignRule = HEADING_ALIGN[profile];
+    if (alignRule) {
+      this.alignProfile = profile;
+      this.alignDueMs = now + ALIGN_DELAY_MS[alignRule.kind];
+    }
     return {
       kind,
       power,

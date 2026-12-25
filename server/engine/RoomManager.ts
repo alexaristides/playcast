@@ -50,10 +50,20 @@ export interface RoomCallbacks {
 
 /** A player's live phone pose is relayed at most this often (the phone sends 30 to 60 a second). */
 const POSE_MIN_INTERVAL_MS = 10;
+/**
+ * Delay inside the screen itself, on top of the network: about half a game step waiting to be sent,
+ * a frame for the browser to draw it, and a typical television's own picture processing.
+ */
+const SCREEN_DELAY_SEC = 0.1;
+/** Assumed round trip for a client that has not reported one yet, ms. */
+const DEFAULT_RTT_MS = 60;
+const MAX_REPORTED_RTT_MS = 400;
 
 class PartyRoom {
   public readonly code: string;
   public hostSocketIds = new Set<string>();
+  private hostRttMs = new Map<string, number>();
+  private playerRttMs = new Map<string, number>();
   public theme: PartyTheme = 'christmas';
   public phase: RoomPhase = 'lobby';
   public mode: PartyModeType = 'quickplay';
@@ -294,6 +304,7 @@ class PartyRoom {
 
   public disconnectSocket(socketId: string): void {
     this.hostSocketIds.delete(socketId);
+    this.hostRttMs.delete(socketId);
     const p = this.players.find((pl) => pl.socketId === socketId);
     if (!p) return;
     p.connected = false;
@@ -475,6 +486,35 @@ class PartyRoom {
     this.callbacks.sendTo(this.hostSocketIds, 'game:pose', { id: playerId, p });
   }
 
+  /** A client's own measurement of its round trip to this server, sent with its heartbeat. */
+  public noteLatency(socketId: string, raw: unknown): void {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return;
+    const rtt = Math.min(MAX_REPORTED_RTT_MS, raw);
+    if (this.hostSocketIds.has(socketId)) {
+      this.hostRttMs.set(socketId, rtt);
+      return;
+    }
+    const player = this.getPlayerBySocket(socketId);
+    if (player) this.playerRttMs.set(player.id, rtt);
+  }
+
+  /**
+   * Seconds between the game changing here and this player's reaction to it arriving back: the trip
+   * to the TV, the TV drawing it, and the trip back from the phone. Timing games judge a swing
+   * against the game as it stood this long ago (see BaseGame.lagFor).
+   */
+  public inputLagSec(playerId: string): number {
+    const phone = this.playerRttMs.get(playerId) ?? DEFAULT_RTT_MS;
+    let screen = DEFAULT_RTT_MS;
+    if (this.hostRttMs.size > 0) {
+      // With several screens open nobody can know which one this player is watching: take the middle.
+      const all = [...this.hostRttMs.values()].sort((a, b) => a - b);
+      screen = all[Math.floor(all.length / 2)];
+    }
+    // Half of each round trip is one leg: server to TV, and phone to server.
+    return SCREEN_DELAY_SEC + (phone + screen) / 2000;
+  }
+
   public handlePlayerReady(playerId: string): void {
     if (!this.activeGame || this.phase !== 'game_intro') return;
     this.touch();
@@ -576,6 +616,7 @@ class PartyRoom {
       introDuration: this.introDurationOverride,
       durationOverride: this.gameDurationOverride,
     });
+    this.activeGame.setLagProvider((playerId) => this.inputLagSec(playerId));
     this.activeGame.init();
     this.lastGameResults = null;
     this.phase = this.activeGame.phase === 'intro' ? 'game_intro' : 'playing';

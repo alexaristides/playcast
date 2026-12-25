@@ -14,6 +14,8 @@ interface Puller {
 
 // The rhythm ring is golden while pulsePhase >= GOLD_FROM or <= GOLD_TO (unchanged).
 const GOLD_FROM = 0.78;
+/** Beats per second of the rhythm ring. */
+const PULSE_PER_SEC = 1.15;
 const GOLD_TO = 0.14;
 /**
  * Either side of the golden window a pull is still an ordinary PULL, exactly as before, so network /
@@ -83,13 +85,18 @@ export class TugOfWarGame extends BaseGame {
     this.hudMessage = `Heat ${h}/3 — Pull on the GOLDEN PULSE for 2x Rocket Surge!`;
   }
 
-  private isGoldenWindow(): boolean {
-    return this.pulsePhase >= GOLD_FROM || this.pulsePhase <= GOLD_TO;
+  private isGoldenWindow(phase: number = this.pulsePhase): boolean {
+    return phase >= GOLD_FROM || phase <= GOLD_TO;
+  }
+
+  /** The beat as this player saw it when they pulled (see BaseGame.lagFor). */
+  private seenPhase(playerId: string): number {
+    return (((this.pulsePhase - PULSE_PER_SEC * this.lagFor(playerId)) % 1) + 1) % 1;
   }
 
   /** Golden window plus the latency grace band on both sides. */
-  private isNearBeat(): boolean {
-    return this.pulsePhase >= GOLD_FROM - NEAR_BEAT_PHASE || this.pulsePhase <= GOLD_TO + NEAR_BEAT_PHASE;
+  private isNearBeat(phase: number = this.pulsePhase): boolean {
+    return phase >= GOLD_FROM - NEAR_BEAT_PHASE || phase <= GOLD_TO + NEAR_BEAT_PHASE;
   }
 
   protected onInput(playerId: string, packet: PlayerInputPacket): void {
@@ -100,11 +107,12 @@ export class TugOfWarGame extends BaseGame {
     // punished. The tail end of a real yank, or a double tap, must never count as an off-beat slip.
     if (!pl || pl.pullAnim > 0 || pl.stumble > 0) return;
 
-    const golden = this.isGoldenWindow();
+    const phase = this.seenPhase(playerId);
+    const golden = this.isGoldenWindow(phase);
     const teamSize = Math.max(1, Object.values(this.pullers).filter((x) => x.team === pl.team).length);
     const towardOwnSide = pl.team === 0 ? -1 : 1;
 
-    if (!golden && !this.isNearBeat()) {
+    if (!golden && !this.isNearBeat(phase)) {
       // Off the beat: feet slip, a little rope goes back to the other side, and it takes a moment to
       // recover. This is what makes rhythm beat blind shaking — on-beat pulls are untouched.
       this.ropePos -= towardOwnSide * (SLIP_GIVEBACK / teamSize);
@@ -135,7 +143,7 @@ export class TugOfWarGame extends BaseGame {
   }
 
   protected onTick(dt: number): void {
-    this.pulsePhase = (this.pulsePhase + dt * 1.15) % 1;
+    this.pulsePhase = (this.pulsePhase + dt * PULSE_PER_SEC) % 1;
     this.teamPullPower[0] *= Math.pow(0.2, dt);
     this.teamPullPower[1] *= Math.pow(0.2, dt);
 

@@ -41,6 +41,8 @@ export function pickRandom<T>(arr: readonly T[]): T {
 export const DEFAULT_INTRO_SECONDS = 12;
 /** Once everyone is ready, a short beat before GO so the last person to tap is not caught out. */
 const READY_LEAD_SECONDS = 1.2;
+/** No delay allowance is ever longer than this, whatever a client reports, seconds. */
+export const MAX_INPUT_LAG_SEC = 0.35;
 
 export abstract class BaseGame {
   public readonly id: GameId;
@@ -54,6 +56,7 @@ export abstract class BaseGame {
   public introRemaining: number;
   private readonly introTotal: number;
   private readonly readyIds = new Set<string>();
+  private lagProvider: ((playerId: string) => number) | null = null;
   public scores: Record<string, number> = {};
   protected playerStatus: Record<string, string> = {};
   protected hudMessage = '';
@@ -155,6 +158,36 @@ export abstract class BaseGame {
     if (this.elapsed >= this.duration && this.phase === 'playing') {
       this.forceFinish();
     }
+  }
+
+  /**
+   * How long ago, in seconds, this player saw the moment they are reacting to. A swing is judged when
+   * it arrives here, but the player timed it against a picture that had to travel to the TV and be
+   * drawn, and the swing then had to travel back: without allowing for that, a swing that looked
+   * perfect on the sofa always counts as late. Games whose scoring depends on timing judge against
+   * the game as it stood this long ago. Zero for bots, which read the game directly, and zero when no
+   * room has supplied a measurement (unit tests of the rules).
+   */
+  protected lagFor(playerId: string): number {
+    const p = this.playerMap.get(playerId);
+    if (!p || p.isBot || !this.lagProvider) return 0;
+    const v = this.lagProvider(playerId);
+    return Number.isFinite(v) ? Math.max(0, Math.min(MAX_INPUT_LAG_SEC, v)) : 0;
+  }
+
+  /** The largest delay among connected human players matching `filter` (all of them by default). */
+  protected maxLag(filter?: (playerId: string) => boolean): number {
+    let worst = 0;
+    for (const p of this.players) {
+      if (p.isBot || p.connected === false) continue;
+      if (filter && !filter(p.id)) continue;
+      worst = Math.max(worst, this.lagFor(p.id));
+    }
+    return worst;
+  }
+
+  public setLagProvider(provider: ((playerId: string) => number) | null): void {
+    this.lagProvider = provider;
   }
 
   public handleInput(playerId: string, packet: PlayerInputPacket): void {

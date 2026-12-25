@@ -204,14 +204,14 @@ async function run() {
         totalPlayed += 1;
       }
 
-      console.log(`✅ Verified ALL 20 games live in Chrome with ${count} players! (Running total: ${totalPlayed}/140)`);
+      console.log(`✅ Verified all games live in Chrome with ${count} players! (Running total: ${totalPlayed})`);
     }
 
     if (errors.length > 0) {
       throw new Error(`Console/Page errors during 2-8 player Chrome sweep:\n${errors.join('\n')}`);
     }
 
-    console.log(`\n🎉🎉 COMPLETE 140/140 LIVE CHROME MATRIX PASSED (ALL 20 GAMES × 2, 3, 4, 5, 6, 7, 8 PLAYERS) WITH 0 ERRORS!`);
+    console.log(`\n🎉🎉 COMPLETE LIVE CHROME MATRIX PASSED (EVERY GAME × 2, 3, 4, 5, 6, 7, 8 PLAYERS) WITH 0 ERRORS!`);
   } finally {
     for (const c of contexts) await c.close().catch(() => {});
     await browser.close();

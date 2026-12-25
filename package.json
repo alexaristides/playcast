@@ -1,7 +1,7 @@
 {
   "name": "playcast",
   "version": "1.0.0",
-  "description": "PLAYCAST — Living Room TV Party Console (2-8 Players, Phones as Controllers, 20 Games + Christmas Party Board)",
+  "description": "PLAYCAST — Living Room TV Party Console (2-8 Players, Phones as Controllers, 21 Games + Christmas Party Board)",
   "private": true,
   "type": "module",
   "scripts": {

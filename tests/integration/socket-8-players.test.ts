@@ -109,7 +109,7 @@ describe('Live Full-Stack Socket.IO Stress Test — TV + 8 Phone Controllers', (
     expect(ev.playerName).toBe('Phone1');
   });
 
-  it('plays ALL 20 GAMES live over WebSockets with 8 concurrent phone controllers', async () => {
+  it('plays ALL 21 GAMES live over WebSockets with 8 concurrent phone controllers', async () => {
     for (const gameId of GAME_IDS) {
       const playingPromise = waitForEvent<GameSnapshot>(
         tvSocket,

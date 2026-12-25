@@ -436,11 +436,13 @@ const glides = new Map<string, GlideState>();
  * A value that arrives with the game state (30 times a second), drawn smoothly at the screen's own
  * frame rate without adding lag: between updates it keeps moving at its current speed, and it settles
  * within a couple of frames when the value stops. Use it for things the player steers continuously
- * (an aiming reticle, a craft's lean). `key` must be unique per value per player.
+ * (an aiming reticle, a craft's lean) and for anything they time a swing against (a pitch, a ball).
+ * `key` must be unique per value per player. A change bigger than `snapOver` is a reset (new pitch,
+ * new round) and is shown at once rather than as a streak across the screen.
  */
-export function glide(key: string, value: number, nowMs: number = performance.now()): number {
+export function glide(key: string, value: number, nowMs: number = performance.now(), snapOver = Infinity): number {
   let s = glides.get(key);
-  if (!s || nowMs - s.shownAt > 400 || !Number.isFinite(s.shown)) {
+  if (!s || nowMs - s.shownAt > 400 || !Number.isFinite(s.shown) || Math.abs(value - s.cur) > snapOver) {
     if (!s && glides.size > 256) glides.delete(glides.keys().next().value as string);
     s = { cur: value, prev: value, curAt: nowMs, stepMs: 33, shown: value, shownAt: nowMs };
     glides.set(key, s);
