@@ -223,7 +223,7 @@ export const QuickDrawCrestSvg: React.FC<{ drawNow?: boolean }> = ({ drawNow = f
 
 export const WiiWheelSvg: React.FC<{
   steerVal: number;
-  mode: 'sleigh' | 'chimney';
+  mode: 'sleigh' | 'chimney' | 'kart';
   turboPct?: number;
 }> = ({ steerVal, mode, turboPct = 0 }) => (
   <div
@@ -270,7 +270,16 @@ export const WiiWheelSvg: React.FC<{
       {/* Sculpted center medallion hub */}
       <circle cx="100" cy="100" r="30" fill="#0F172A" stroke="#FACC15" strokeWidth="4" />
       <circle cx="100" cy="100" r="23" fill="#1E293B" />
-      {mode === 'sleigh' ? (
+      {mode === 'kart' ? (
+        // A star shard, the thing the kart race is about.
+        <path
+          d="M100 82 L105 95 L118 100 L105 105 L100 118 L95 105 L82 100 L95 95 Z"
+          fill="#FACC15"
+          stroke="#FEF9C3"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+      ) : mode === 'sleigh' ? (
         <g>
           <path d="M84 106 H116 C120 106 122 100 118 98" fill="none" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
           <path d="M87 95 H111 L107 104 H89 Z" fill="#EF4444" />

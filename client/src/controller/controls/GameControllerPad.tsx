@@ -1452,7 +1452,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             data-testid="wii-wheel-surface"
             className="flex-1 rounded-[2rem] wii-chassis border-2 border-sky-400/50 flex flex-col items-center justify-center text-center p-5"
           >
-            <WiiWheelSvg steerVal={steerVal} mode={isSleigh ? 'sleigh' : 'chimney'} turboPct={isSleigh ? turboEnergy : 0} />
+            <WiiWheelSvg steerVal={steerVal} mode={isKart ? 'kart' : isSleigh ? 'sleigh' : 'chimney'} turboPct={isSleigh ? turboEnergy : 0} />
             <div className="font-display text-2xl font-black mt-3">TILT PHONE TO STEER!</div>
             <p className="text-xs font-bold text-amber-300 mt-1.5 max-w-xs">
               {lastSwingFeedback ||

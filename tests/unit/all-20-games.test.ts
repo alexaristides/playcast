@@ -207,6 +207,13 @@ describe('All 21 PLAYCAST Games — Catalog & Full 2–8 Player Simulation', () 
                   if (me && !me.completedRound && watchedSeq[me.progress] !== undefined) {
                     pkt = { type: 'pad', pad: watchedSeq[me.progress] };
                   }
+                } else if (gameId === 'trivia' && p.id === players[0].id) {
+                  // One player knows the answers, so somebody always scores whichever questions are
+                  // drawn. (Guessing alone left about one match in 25 with nobody scoring.)
+                  const quiz = game as unknown as { questions: Array<{ answer: number }>; qIdx: number };
+                  if (snap.state.quizPhase === 'question' && steps % 6 === 0) {
+                    pkt = { type: 'answer', choice: quiz.questions[quiz.qIdx].answer };
+                  }
                 } else {
                   pkt = realisticInputForGame(gameId, snap.state, p.id, steps);
                 }

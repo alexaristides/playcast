@@ -170,6 +170,10 @@ export class HomeRunGame extends BaseGame {
       this.pitchDelay = 1.45;
       if (this.pitchIdx >= PITCHES.length) {
         this.pitchDelay = 1.2;
+        this.hudMessage = `That was all ${PITCHES.length} pitches!`;
+      } else {
+        // The field already shows the next pitch, so the header must not keep naming the last one.
+        this.hudMessage = `Pitch ${this.pitchIdx + 1}/${PITCHES.length} coming: ${PITCHES[this.pitchIdx].name}. Get set!`;
       }
     }
   }

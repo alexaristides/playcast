@@ -328,3 +328,25 @@ describe('Delay allowance: how the room measures it', () => {
     expect(room.inputLagSec(me.id)).toBeCloseTo(0.16, 3);
   });
 });
+
+describe('Baseball: the header names the pitch the field is showing', () => {
+  it('never keeps naming the last pitch while the next one is on its way', () => {
+    const game = createGame('homerun', makePlayers(2, Infinity), { introDuration: 0.1, durationOverride: 90 });
+    game.init();
+    let checkedBetweenPitches = 0;
+    for (let i = 0; i < 1400 && game.phase !== 'finished'; i++) {
+      game.step(1 / 30);
+      const snap = game.getSnapshot();
+      if (snap.phase !== 'playing') continue;
+      const state = snap.state as { pitchNumber: number; totalPitches: number; pitchActive: boolean; pitchName: string };
+      const header = String(snap.hudMessage ?? '');
+      if (!state.pitchActive && /^Pitch \d+\//.test(header)) {
+        expect(header).toContain(`Pitch ${state.pitchNumber}/${state.totalPitches}`);
+        expect(header).toContain(state.pitchName);
+        checkedBetweenPitches++;
+      }
+      if (state.pitchActive) expect(header).toContain(`Pitch ${state.pitchNumber}/${state.totalPitches}`);
+    }
+    expect(checkedBetweenPitches).toBeGreaterThan(20);
+  });
+});
