@@ -69,6 +69,13 @@ docker compose up --build
 ```
 When hosted over HTTPS, iOS Safari enables native phone-swing motion sensors automatically via the in-game **"Enable Motion Swing"** button!
 
+### Option 3: Cloudflare Workers
+```bash
+npm run deploy:cf          # from a machine logged in to Cloudflare (wrangler login)
+npm run deploy:cf:inline   # from a build sandbox that reaches Cloudflare through a credential proxy
+```
+Both publish the same app. The second ships the page, script and stylesheet inside the Worker instead of uploading them as files, because Cloudflare's file upload does not work through such a proxy; the artwork must already be on Cloudflare from an earlier normal deploy. See `scripts/deploy-cf-inline.mjs`.
+
 ---
 
 ## 🧪 Development & Full Test Suite
