@@ -1,5 +1,20 @@
 import type { PlayerInputPacket } from '../../../shared/types.js';
 import { BaseGame, clamp, randRange, safeNumber } from '../BaseGame.js';
+import { arenaDir, arenaDist, arenaStepX, arenaStepY } from './arenaGeometry.js';
+
+/**
+ * Sizes and speeds are in ARENA UNITS (see arenaGeometry.ts): isotropic on the TV. The renderer
+ * draws fighters, snowballs, forts and candy canes at exactly these radii, so a snowball that
+ * visibly misses a fort or a player really does miss.
+ */
+export const SNOWBALL_PLAYER_RADIUS = 0.032;
+export const SNOWBALL_BALL_RADIUS = 0.015;
+export const SNOWBALL_POWERUP_RADIUS = 0.022;
+const HIT_DIST = SNOWBALL_PLAYER_RADIUS + SNOWBALL_BALL_RADIUS;
+const POWERUP_DIST = SNOWBALL_PLAYER_RADIUS + SNOWBALL_POWERUP_RADIUS;
+const RUN_SPEED = 0.35;
+const STUNNED_SPEED = 0.11;
+const BALL_SPEED = 0.82;
 
 interface Fighter {
   playerId: string;
@@ -53,14 +68,16 @@ export class SnowballGame extends BaseGame {
     const n = this.players.length;
     this.players.forEach((p, idx) => {
       const ang = (idx / n) * Math.PI * 2;
+      // Everyone starts facing the middle of the field (as seen on the TV).
+      const faceCenter = arenaDir(-Math.cos(ang), -Math.sin(ang));
       this.fighters[p.id] = {
         playerId: p.id,
         x: 0.5 + Math.cos(ang) * 0.32,
         y: 0.5 + Math.sin(ang) * 0.32,
         ix: 0,
         iy: 0,
-        aimX: -Math.cos(ang),
-        aimY: -Math.sin(ang),
+        aimX: faceCenter.x,
+        aimY: faceCenter.y,
         throwCd: 0,
         stunTimer: 0,
         tripleTimer: 0,
@@ -82,6 +99,7 @@ export class SnowballGame extends BaseGame {
       f.ix = mag > 1 ? x / mag : x;
       f.iy = mag > 1 ? y / mag : y;
       if (mag > 0.2) {
+        // The stick is already an on-screen direction, and so is the aim.
         f.aimX = f.ix / Math.max(0.01, Math.hypot(f.ix, f.iy));
         f.aimY = f.iy / Math.max(0.01, Math.hypot(f.ix, f.iy));
       }
@@ -95,14 +113,15 @@ export class SnowballGame extends BaseGame {
       const color = this.playerMap.get(playerId)?.color ?? '#38BDF8';
       for (const ang of angles) {
         this.seq += 1;
+        // vx / vy are on-screen velocities (arena units / s); `ang` is an on-screen angle.
         this.balls.push({
           id: this.seq,
           ownerId: playerId,
           color,
-          x: f.x + Math.cos(ang) * 0.04,
-          y: f.y + Math.sin(ang) * 0.04,
-          vx: Math.cos(ang) * 0.82,
-          vy: Math.sin(ang) * 0.82,
+          x: f.x + arenaStepX(Math.cos(ang) * HIT_DIST, 1),
+          y: f.y + arenaStepY(Math.sin(ang) * HIT_DIST, 1),
+          vx: Math.cos(ang) * BALL_SPEED,
+          vy: Math.sin(ang) * BALL_SPEED,
           ttl: 1.4,
         });
       }
@@ -130,16 +149,16 @@ export class SnowballGame extends BaseGame {
       if (f.tripleTimer > 0) f.tripleTimer = Math.max(0, f.tripleTimer - dt);
       if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - dt);
 
-      const speed = f.stunTimer > 0 ? 0.1 : 0.31;
-      let nx = clamp(f.x + f.ix * speed * dt, 0.06, 0.94);
-      let ny = clamp(f.y + f.iy * speed * dt, 0.08, 0.92);
+      const speed = f.stunTimer > 0 ? STUNNED_SPEED : RUN_SPEED;
+      let nx = clamp(f.x + arenaStepX(f.ix * speed, dt), 0.06, 0.94);
+      let ny = clamp(f.y + arenaStepY(f.iy * speed, dt), 0.08, 0.92);
 
-      // Push out of snow forts
+      // Push out of snow forts (round on screen: scale the offset until it is minDist long on screen)
       for (const fort of FORTS) {
         const dx = nx - fort.x;
         const dy = ny - fort.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = fort.r + 0.032;
+        const dist = arenaDist(dx, dy);
+        const minDist = fort.r + SNOWBALL_PLAYER_RADIUS;
         if (dist > 0.0001 && dist < minDist) {
           nx = fort.x + (dx / dist) * minDist;
           ny = fort.y + (dy / dist) * minDist;
@@ -158,7 +177,7 @@ export class SnowballGame extends BaseGame {
         continue;
       }
       for (const f of list) {
-        if (Math.hypot(f.x - pu.x, f.y - pu.y) < 0.055) {
+        if (arenaDist(f.x - pu.x, f.y - pu.y) < POWERUP_DIST) {
           f.tripleTimer = 6.5;
           this.addScore(f.playerId, 25);
           this.playerStatus[f.playerId] = 'TRIPLE SNOWBALLS! 🍬';
@@ -172,14 +191,14 @@ export class SnowballGame extends BaseGame {
     // Update snowballs
     for (let i = this.balls.length - 1; i >= 0; i--) {
       const b = this.balls[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
+      b.x += arenaStepX(b.vx, dt);
+      b.y += arenaStepY(b.vy, dt);
       b.ttl -= dt;
 
       let remove = b.ttl <= 0 || b.x < 0.02 || b.x > 0.98 || b.y < 0.02 || b.y > 0.98;
       if (!remove) {
         for (const fort of FORTS) {
-          if (Math.hypot(b.x - fort.x, b.y - fort.y) < fort.r) {
+          if (arenaDist(b.x - fort.x, b.y - fort.y) < fort.r) {
             remove = true;
             this.emitSound('pop', 0.7);
             break;
@@ -189,7 +208,7 @@ export class SnowballGame extends BaseGame {
       if (!remove) {
         for (const target of list) {
           if (target.playerId === b.ownerId) continue;
-          if (Math.hypot(b.x - target.x, b.y - target.y) < 0.044) {
+          if (arenaDist(b.x - target.x, b.y - target.y) < HIT_DIST) {
             remove = true;
             const shooter = this.fighters[b.ownerId];
             if (shooter) {
@@ -216,24 +235,35 @@ export class SnowballGame extends BaseGame {
     let bestD = 999;
     for (const other of Object.values(this.fighters)) {
       if (other.playerId === botId) continue;
-      const d = Math.hypot(other.x - f.x, other.y - f.y);
+      const d = arenaDist(other.x - f.x, other.y - f.y);
       if (d < bestD) {
         bestD = d;
         target = other;
       }
     }
     if (target) {
-      const dx = target.x - f.x;
-      const dy = target.y - f.y;
-      const len = Math.max(0.01, Math.hypot(dx, dy));
-      f.aimX = dx / len;
-      f.aimY = dy / len;
+      // On-screen direction to the target: aiming along it flies the ball straight at them.
+      const dir = arenaDir(target.x - f.x, target.y - f.y);
+      if (dir.dist > 0) {
+        f.aimX = dir.x;
+        f.aimY = dir.y;
+      }
       // Strafe around target
-      f.ix = bestD > 0.34 ? dx / len : -dy / len * 0.7;
-      f.iy = bestD > 0.34 ? dy / len : dx / len * 0.7;
+      f.ix = bestD > 0.34 ? dir.x : -dir.y * 0.7;
+      f.iy = bestD > 0.34 ? dir.y : dir.x * 0.7;
       if (pulse && f.throwCd <= 0 && Math.random() < 0.6) {
         this.handleInput(botId, { type: 'action' });
       }
+    }
+  }
+
+  /** A phone that drops can never send its stick release: stop its fighter instead of running on. */
+  public override updatePlayerConnection(playerId: string, connected: boolean): void {
+    super.updatePlayerConnection(playerId, connected);
+    const f = this.fighters[playerId];
+    if (f && !connected) {
+      f.ix = 0;
+      f.iy = 0;
     }
   }
 
@@ -245,6 +275,9 @@ export class SnowballGame extends BaseGame {
   protected serializeState(): Record<string, unknown> {
     return {
       forts: FORTS,
+      playerRadius: SNOWBALL_PLAYER_RADIUS,
+      ballRadius: SNOWBALL_BALL_RADIUS,
+      powerupRadius: SNOWBALL_POWERUP_RADIUS,
       powerups: this.powerups.map((p) => ({
         id: p.id,
         x: Number(p.x.toFixed(3)),

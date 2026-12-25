@@ -38,6 +38,13 @@ const HOLES: HoleDef[] = [
   { name: 'North Star Lagoon', pinX: 0.39, pinY: 0.22, greenR: 0.145, bunkerX: 0.46, bunkerY: 0.26, bunkerR: 0.042, windX: 0.09 },
 ];
 
+/**
+ * Dry land reaches this many green-radii from the pin; anything further is water. All golf distances are
+ * measured in normalized screen units (x / width, y / height) — the TV draws the island from `islandR`
+ * in those same units so a ball that looks wet is wet.
+ */
+const ISLAND_RADIUS_FACTOR = 1.42;
+
 export class GolfGame extends BaseGame {
   private holeIdx = 0;
   private holeTimer = 18;
@@ -145,7 +152,7 @@ export class GolfGame extends BaseGame {
         g.settled = true;
         g.ballZ = 0;
         const distToPin = Math.hypot(g.ballX - hole.pinX, g.ballY - hole.pinY);
-        const onIsland = distToPin <= hole.greenR * 1.42;
+        const onIsland = distToPin <= hole.greenR * ISLAND_RADIUS_FACTOR;
         const inBunker = Math.hypot(g.ballX - hole.bunkerX, g.ballY - hole.bunkerY) <= hole.bunkerR;
 
         if (!onIsland) {
@@ -231,6 +238,7 @@ export class GolfGame extends BaseGame {
       holeIndex: this.holeIdx + 1,
       totalHoles: HOLES.length,
       hole,
+      islandR: Number((hole.greenR * ISLAND_RADIUS_FACTOR).toFixed(4)),
       holeTimer: Number(Math.max(0, this.holeTimer).toFixed(1)),
       golfers: this.players.map((p) => {
         const g = this.golfers[p.id];

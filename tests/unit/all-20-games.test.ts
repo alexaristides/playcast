@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AVATAR_OPTIONS, HAT_OPTIONS, PLAYER_COLORS } from '../../shared/avatars.js';
 import { GAME_IDS, GAME_MAP, GAMES } from '../../shared/games.js';
+import { nearestTrackS, trackPointAt } from '../../shared/kartTrack.js';
 import type { GameId, PlayerInputPacket, PlayerProfile } from '../../shared/types.js';
 import { createGame } from '../../server/engine/GameRegistry.js';
 
@@ -106,6 +107,17 @@ function realisticInputForGame(gameId: GameId, state: Record<string, unknown>, p
     case 'sleigh':
       if (step % 12 === 0) return { type: 'turbo' };
       return { type: 'steer', x: Math.sin(step * 0.2) };
+    case 'kart': {
+      // Steer for a point a little further round the circuit, the way a player watching the TV does.
+      const karts = (state.racers as Array<{ playerId: string; x: number; y: number; a: number }>) || [];
+      const me = karts.find((k) => k.playerId === playerId);
+      if (!me) return null;
+      if (step % 25 === 0) return { type: 'turbo' };
+      const aim = trackPointAt(nearestTrackS(me.x, me.y) + 90);
+      const want = Math.atan2(aim.y - me.y, aim.x - me.x) - me.a;
+      const turn = Math.atan2(Math.sin(want), Math.cos(want));
+      return { type: 'steer', x: Math.max(-1, Math.min(1, turn * 3)) };
+    }
     case 'giftstack': {
       const towers = (state.towers as Array<{ playerId: string; craneX: number }>) || [];
       const mine = towers.find((t) => t.playerId === playerId);
@@ -131,10 +143,10 @@ function realisticInputForGame(gameId: GameId, state: Record<string, unknown>, p
   }
 }
 
-describe('All 20 PLAYCAST Games — Catalog & Full 2–8 Player Simulation', () => {
-  it('defines exactly 20 distinct 2–8 player games across all 4 categories', () => {
-    expect(GAMES.length).toBe(20);
-    expect(new Set(GAME_IDS).size).toBe(20);
+describe('All 21 PLAYCAST Games — Catalog & Full 2–8 Player Simulation', () => {
+  it('defines exactly 21 distinct 2–8 player games across all 4 categories', () => {
+    expect(GAMES.length).toBe(21);
+    expect(new Set(GAME_IDS).size).toBe(21);
     for (const g of GAMES) {
       expect(g.minPlayers).toBe(2);
       expect(g.maxPlayers).toBe(8);

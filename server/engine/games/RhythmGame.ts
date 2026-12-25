@@ -142,10 +142,12 @@ export class RhythmGame extends BaseGame {
       progress > 0.65 ? '🎵 FEVER TEMPO! Keep the holiday groove alive!' : '🎵 Jingle Beat Jam — Tap on the glowing line!';
   }
 
-  protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, _pulse: boolean): void {
+    // Tuned as "48% per tick at 20 Hz"; expressed per second so bots play the same at any tick rate.
+    const tapChance = 1 - Math.pow(1 - 0.48, dt / 0.05);
     for (const n of this.notes) {
       if (n.hitBy.has(botId)) continue;
-      if (Math.abs(n.y - this.hitLineY) < 0.08 && Math.random() < 0.48) {
+      if (Math.abs(n.y - this.hitLineY) < 0.08 && Math.random() < tapChance) {
         this.handleInput(botId, { type: 'lane', lane: n.lane });
         return;
       }

@@ -10,7 +10,7 @@ import type {
   PlayerProfile,
   RoomSnapshot,
 } from '@shared/types';
-import { Crown, Dice5, Gamepad2, Home, Rocket, RotateCcw, Smartphone, Sparkles, Wifi, WifiOff } from 'lucide-react';
+import { Crown, Dice5, Gamepad2, Home, Rocket, RotateCcw, Shuffle, Smartphone, Sparkles, Wifi, WifiOff } from 'lucide-react';
 import {
   BrandCrest,
   CupEmblemSvg,
@@ -25,10 +25,12 @@ import {
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { getSocket } from '../lib/socket';
 import { GameControllerPad } from './controls/GameControllerPad';
+import { HowToPlayButton, HowToPlaySheet } from './HowToPlay';
 import { MotionCalibrationSheet } from './MotionCalibrationSheet';
 import {
   detectMobilePlatform,
   requestMotionPermissionsFromGesture,
+  restoreMotionPermission,
   useMotionController,
   useWakeLock,
   vibrate,
@@ -83,6 +85,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [joining, setJoining] = useState(false);
   const [vipPanel, setVipPanel] = useState<'toys' | 'remote'>('toys');
   const [showMotionLab, setShowMotionLab] = useState(false);
+  const [showHowTo, setShowHowTo] = useState(false);
   const [scorePop, setScorePop] = useState<string>('');
   const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
   const prevScoreRef = React.useRef<number>(0);
@@ -111,11 +114,33 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
             'player:join',
             { code: targetCode, token: saved.token, name: saved.name },
             (rawResp: unknown) => {
-              const resp = rawResp as { ok?: boolean; player?: PlayerProfile; token?: string; room?: RoomSnapshot };
+              const resp = rawResp as {
+                ok?: boolean;
+                error?: string;
+                player?: PlayerProfile;
+                token?: string;
+                room?: RoomSnapshot;
+              };
               if (resp?.ok && resp.player && resp.room) {
                 setJoinedPlayer(resp.player);
                 setRoom(resp.room);
                 setRoomCode(resp.room.code);
+                // The room may have issued a fresh seat (for example after the host restarted it).
+                if (resp.token && resp.token !== saved.token) {
+                  try {
+                    localStorage.setItem(
+                      STORAGE_KEY,
+                      JSON.stringify({ code: resp.room.code, token: resp.token, name: resp.player.name })
+                    );
+                  } catch {
+                    // ignore
+                  }
+                }
+              } else if (resp?.ok === false && /not found/i.test(resp.error ?? '')) {
+                // The party is over: go back to the join screen instead of a dead controller.
+                setJoinedPlayer(null);
+                setRoom(null);
+                setGameSnap(null);
               }
             }
           );
@@ -125,8 +150,20 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       }
     };
 
-    const onConnect = () => setConnected(true);
-    const onDisconnect = () => setConnected(false);
+    // After the connection drops (Wi-Fi blip, phone locked) the server has forgotten which player
+    // this phone is, so the saved seat has to be claimed again or every input would be ignored.
+    let needsRejoin = false;
+    const onConnect = () => {
+      setConnected(true);
+      if (needsRejoin) {
+        needsRejoin = false;
+        tryAutoRejoin();
+      }
+    };
+    const onDisconnect = () => {
+      setConnected(false);
+      needsRejoin = true;
+    };
 
     const onRoomState = (raw: unknown) => {
       const snap = raw as RoomSnapshot;
@@ -150,6 +187,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     socket.on('game:state', onGameState);
 
     tryAutoRejoin();
+    // iPhones remember "Allow motion" for the browser session, but each freshly loaded page must ask
+    // again. This asks silently, so motion is already on after the clean reload that follows joining.
+    void restoreMotionPermission();
 
     return () => {
       socket.off('connect', onConnect);
@@ -181,7 +221,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     setJoining(true);
     setJoinError('');
     vibrate(20);
-    void requestMotionPermissionsFromGesture();
+    // Must be asked right here, inside the tap. The answer is awaited below before any page reload,
+    // otherwise the reload would dismiss the iOS "Allow motion" dialog while it is still open.
+    const motionAnswer = requestMotionPermissionsFromGesture().catch(() => 'denied' as const);
 
     getSocket().emit(
       'player:join',
@@ -210,7 +252,14 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
         // the active controller (via saved token) so WKWebView starts with a 100% empty NSUndoManager and
         // NEVER pops up the iOS "Undo Typing" shake dialog while swinging in Tennis or Bowling!
         if (isIosDevice && typedOnIosRef.current) {
-          window.location.replace(`/play/${resp.room.code}?clean=1`);
+          const cleanUrl = `/play/${resp.room.code}?clean=1`;
+          const reload = () => window.location.replace(cleanUrl);
+          // Wait for the player to answer the motion dialog (with a safety net in case it never does).
+          const safety = setTimeout(reload, 25_000);
+          void motionAnswer.then(() => {
+            clearTimeout(safety);
+            reload();
+          });
           return;
         }
         setJoinedPlayer(resp.player);
@@ -232,6 +281,11 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       }
     });
   };
+
+  /** In a mini-game this phone is actually playing (late joiners just watch). */
+  const inGame =
+    Boolean(joinedPlayer && gameSnap && joinedPlayer.id in gameSnap.scores) &&
+    (room?.phase === 'playing' || room?.phase === 'game_intro');
 
   const myScore = joinedPlayer
     ? room?.phase === 'playing' || room?.phase === 'game_intro'
@@ -293,7 +347,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   // ======================================================
   if (!joinedPlayer || !room) {
     return (
-      <div className="relative min-h-[100dvh] theme-christmas text-white flex flex-col justify-between px-4 py-3 max-w-md mx-auto overflow-hidden">
+      <div className="relative min-h-viewport theme-christmas text-white flex flex-col justify-between px-4 py-3 max-w-md mx-auto overflow-hidden">
         <img
           src="/art/lobby-christmas.jpg"
           alt=""
@@ -461,7 +515,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   // ======================================================
   return (
     <div
-      className={`h-[100dvh] w-full theme-christmas text-white flex flex-col overflow-hidden max-w-lg mx-auto transition-shadow duration-200 ${
+      className={`h-viewport w-full theme-christmas text-white flex flex-col overflow-hidden max-w-lg mx-auto transition-shadow duration-200 ${
         hitPulse === 'score'
           ? 'ring-4 ring-inset ring-amber-300 shadow-[inset_0_0_40px_rgba(251,191,36,0.35)]'
           : hitPulse === 'danger'
@@ -493,6 +547,14 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               {scorePop}
             </span>
           )}
+          {inGame && gameSnap && (
+            <HowToPlayButton
+              onClick={() => {
+                vibrate(12);
+                setShowHowTo(true);
+              }}
+            />
+          )}
           <button
             type="button"
             data-testid="motion-lab-btn"
@@ -514,6 +576,21 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       </div>
 
       <MotionCalibrationSheet open={showMotionLab} onClose={() => setShowMotionLab(false)} />
+      {gameSnap && (
+        <HowToPlaySheet
+          open={showHowTo && inGame}
+          onClose={() => setShowHowTo(false)}
+          gameId={gameSnap.gameId}
+          onEndGame={
+            joinedPlayer.isVip
+              ? () => {
+                  setShowHowTo(false);
+                  sendControl('control:return_lobby');
+                }
+              : undefined
+          }
+        />
+      )}
 
       {joinError && (
         <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-rose-600 text-xs font-bold text-center">{joinError}</div>
@@ -630,6 +707,17 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 </div>
               </button>
 
+              <button
+                data-testid="remote-start-shuffle"
+                onClick={() => sendControl('control:start_shuffle')}
+                className="tactile-btn btn-3d-sky w-full p-3.5 rounded-2xl text-left flex items-center gap-3.5"
+              >
+                <Shuffle className="w-8 h-8 shrink-0" />
+                <div>
+                  <div className="font-display font-black text-base">Party Shuffle</div>
+                  <div className="text-xs opacity-90">Random games back to back until you crown a champion.</div>
+                </div>
+              </button>
               <div className="grid grid-cols-2 gap-2.5">
                 {CUPS.map((cup) => (
                   <button
@@ -666,7 +754,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
       {/* 2. CUP INTRO PHONE REMOTE */}
       {room.phase === 'cup_intro' && (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
+        <div data-testid="phone-cup-intro" className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center [&>*:first-child]:mt-auto [&>*:last-child]:mb-auto p-6 text-center gap-4">
           <div className="animate-bounce-soft">
             <TrophyCrestSvg size={82} />
           </div>
@@ -681,12 +769,22 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               <span>START EVENT #1</span>
             </button>
           )}
+          {joinedPlayer.isVip && (
+            <button
+              data-testid="remote-cup-back"
+              onClick={() => sendControl('control:return_lobby')}
+              className="tactile-btn w-full py-3 rounded-2xl bg-white/10 border border-white/15 text-sm font-bold flex items-center justify-center gap-2"
+            >
+              <Home className="w-4 h-4" />
+              <span>Back to Lobby</span>
+            </button>
+          )}
         </div>
       )}
 
       {/* 3. CHRISTMAS BOARD MODE CONTROLLER (Sculpted 3D Shake-to-Roll Die!) */}
       {room.phase === 'board' && room.board && (
-        <div className="controller-surface flex-1 flex flex-col justify-between p-5 gap-4">
+        <div data-testid="phone-board" className="controller-surface flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col justify-between p-5 gap-4">
           <div className="glass-dark rounded-2xl p-4 flex items-center justify-around text-center">
             <div>
               <div className="text-[11px] opacity-70 font-black tracking-wider">STARS</div>
@@ -766,20 +864,56 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               </p>
             </div>
           )}
+          {joinedPlayer.isVip && (
+            <button
+              data-testid="remote-board-exit"
+              onClick={() => sendControl('control:return_lobby')}
+              className="tactile-btn self-center px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-bold flex items-center gap-1.5 opacity-85"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>End board &amp; back to lobby</span>
+            </button>
+          )}
         </div>
       )}
 
       {/* 4. ACTIVE GAME BESPOKE CONTROLLER */}
-      {(room.phase === 'game_intro' || room.phase === 'playing') && gameSnap && (
-        <GameControllerPad player={joinedPlayer} snapshot={gameSnap} sendInput={sendInput} />
-      )}
+      {(room.phase === 'game_intro' || room.phase === 'playing') &&
+        gameSnap &&
+        (joinedPlayer.id in gameSnap.scores ? (
+          <GameControllerPad player={joinedPlayer} snapshot={gameSnap} sendInput={sendInput} />
+        ) : (
+          // Joined while a game was already running: say so, instead of showing controls that do nothing.
+          <div
+            data-testid="late-joiner-card"
+            className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3"
+          >
+            <div className="px-4 py-1.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-xs font-black uppercase tracking-wider">
+              Game in progress
+            </div>
+            <h2 className="font-display text-2xl font-black">You&rsquo;re in for the next one!</h2>
+            <p className="text-sm font-semibold opacity-80 max-w-xs">
+              This round started before you joined. Watch the big screen, your controller wakes up as soon as the
+              next game begins.
+            </p>
+          </div>
+        ))}
 
       {/* 5. RESULTS PHONE SCREEN + VIP REMOTE */}
       {(room.phase === 'game_results' || room.phase === 'mode_results') && (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-5">
+        <div data-testid="phone-results" className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center [&>*:first-child]:mt-auto [&>*:last-child]:mb-auto p-6 text-center gap-5">
           {(() => {
             const myEntry = room.lastGameResults?.entries.find((e) => e.playerId === joinedPlayer.id);
             const myMode = room.modeResults?.standings.find((s) => s.playerId === joinedPlayer.id);
+            if (!myMode && !myEntry) {
+              // Joined part-way through: there is no result for this player, so do not invent a rank.
+              return (
+                <>
+                  <h2 className="font-display text-3xl font-black">You&rsquo;re in!</h2>
+                  <p className="text-base font-bold text-amber-300">You play from the next game.</p>
+                </>
+              );
+            }
             const rank = myMode?.rank ?? myEntry?.rank ?? 1;
             return (
               <>
@@ -797,29 +931,71 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           })()}
 
           {joinedPlayer.isVip ? (
-            <div className="w-full space-y-2.5 mt-2">
-              <button
-                onClick={() => sendControl('control:continue')}
-                className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl text-white font-display font-black text-xl"
-              >
-                Continue →
-              </button>
-              {room.phase === 'game_results' && room.mode === 'quickplay' && (
+            <div data-testid="remote-results" className="w-full space-y-2.5 mt-2">
+              {room.phase === 'game_results' && room.mode === 'quickplay' ? (
+                <>
+                  <button
+                    data-testid="remote-replay"
+                    onClick={() => sendControl('control:replay')}
+                    className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl text-white font-display font-black text-xl flex items-center justify-center gap-2"
+                  >
+                    <RotateCcw className="w-5 h-5" />
+                    <span>Play Again</span>
+                  </button>
+                  <button
+                    data-testid="remote-lobby"
+                    onClick={() => sendControl('control:return_lobby')}
+                    className="tactile-btn w-full py-3.5 rounded-2xl bg-white/15 border border-white/20 font-bold flex items-center justify-center gap-2"
+                  >
+                    <Home className="w-4 h-4" />
+                    <span>Pick Another Game</span>
+                  </button>
+                </>
+              ) : room.phase === 'mode_results' ? (
                 <button
-                  onClick={() => sendControl('control:replay')}
-                  className="tactile-btn w-full py-3.5 rounded-2xl bg-white/15 border border-white/20 font-bold flex items-center justify-center gap-2"
+                  data-testid="remote-lobby"
+                  onClick={() => sendControl('control:continue')}
+                  className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl text-white font-display font-black text-xl flex items-center justify-center gap-2"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Play Again</span>
+                  <Home className="w-5 h-5" />
+                  <span>Back to Party Lobby</span>
                 </button>
+              ) : (
+                <>
+                  <button
+                    data-testid="remote-continue"
+                    onClick={() => sendControl('control:continue')}
+                    className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl text-white font-display font-black text-xl"
+                  >
+                    {room.mode === 'board'
+                      ? room.board?.subPhase === 'finished'
+                        ? 'Reveal Final Podium'
+                        : 'Back to the Board →'
+                      : room.mode === 'cup'
+                      ? room.cup && room.cup.currentIndex >= room.cup.gameIds.length
+                        ? 'Reveal Final Podium'
+                        : 'Next Cup Event →'
+                      : 'Next Random Game →'}
+                  </button>
+                  {room.mode === 'shuffle' && (
+                    <button
+                      data-testid="remote-end-shuffle"
+                      onClick={() => sendControl('control:end_shuffle')}
+                      className="tactile-btn btn-3d-gold w-full py-3.5 rounded-2xl font-display font-black text-base"
+                    >
+                      End &amp; Crown Champion
+                    </button>
+                  )}
+                  <button
+                    data-testid="remote-lobby"
+                    onClick={() => sendControl('control:return_lobby')}
+                    className="tactile-btn w-full py-3 rounded-2xl bg-white/10 border border-white/15 text-sm font-bold flex items-center justify-center gap-2"
+                  >
+                    <Home className="w-4 h-4" />
+                    <span>Back to Lobby</span>
+                  </button>
+                </>
               )}
-              <button
-                onClick={() => sendControl('control:return_lobby')}
-                className="tactile-btn w-full py-3 rounded-2xl bg-white/10 border border-white/15 text-sm font-bold flex items-center justify-center gap-2"
-              >
-                <Home className="w-4 h-4" />
-                <span>Back to Lobby</span>
-              </button>
             </div>
           ) : (
             <p className="text-xs font-bold opacity-80">Check out the podium on the big screen!</p>

@@ -41,6 +41,7 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
 
   const wsRooms = new Map<string, Set<WsSocket>>();
   const wsSocketMeta = new Map<WsSocket, { id: string; room: string }>();
+  const wsById = new Map<string, WsSocket>();
   let wsSeq = 0;
 
   const broadcastWs = (code: string, event: string, payload: unknown) => {
@@ -69,6 +70,19 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
         io.to(code).emit('lobby:reaction', reaction);
         broadcastWs(code, 'lobby:reaction', reaction);
       },
+      sendTo: (socketIds, event, payload) => {
+        let frame: string | null = null;
+        for (const id of socketIds) {
+          const ws = wsById.get(id);
+          if (ws) {
+            if (ws.readyState !== ws.OPEN) continue;
+            frame ??= JSON.stringify({ e: event, p: payload });
+            ws.send(frame);
+          } else {
+            io.to(id).emit(event, payload);
+          }
+        }
+      },
     },
     options.introDuration !== undefined || options.gameDuration !== undefined
       ? { introDuration: options.introDuration, gameDuration: options.gameDuration }
@@ -91,6 +105,7 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
     wsSeq += 1;
     const socketId = `ws_${wsSeq}`;
     wsSocketMeta.set(ws, { id: socketId, room: roomHint });
+    wsById.set(socketId, ws);
     if (roomHint) {
       let set = wsRooms.get(roomHint);
       if (!set) {
@@ -122,6 +137,7 @@ export function createPlaycastServer(options: PlaycastServerOptions = {}) {
     ws.on('close', () => {
       const meta = wsSocketMeta.get(ws);
       wsSocketMeta.delete(ws);
+      wsById.delete(socketId);
       if (meta?.room) {
         const set = wsRooms.get(meta.room);
         set?.delete(ws);

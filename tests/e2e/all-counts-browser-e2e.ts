@@ -75,6 +75,7 @@ async function exerciseForCount(gameId: GameId, phones: Page[]) {
       await Promise.all(active.map((p) => fireQuickMotion(p)));
       break;
     case 'sleigh':
+    case 'kart':
     case 'chimney':
       await phones[0].getByTestId('wii-wheel-surface').waitFor({ state: 'visible', timeout: 5000 });
       await Promise.all(active.map((p) => fireQuickMotion(p)));
@@ -173,7 +174,7 @@ async function run() {
     for (let count = 2; count <= 8; count++) {
       await addPhone(count - 1);
       await tvPage.getByText(`Players (${count}/8)`).waitFor({ state: 'visible', timeout: 8000 });
-      await tvPage.getByRole('button', { name: /All 20 Games Library/ }).click();
+      await tvPage.getByRole('button', { name: /All \d+ Games Library/ }).click();
 
       for (let i = 0; i < GAMES.length; i++) {
         const g = GAMES[i];
@@ -198,7 +199,7 @@ async function run() {
         await tvPage.locator('button[title="Exit to Lobby"]').click();
         await tvPage.getByText(`Players (${count}/8)`).waitFor({ state: 'visible', timeout: 6000 });
         if (i + 1 < GAMES.length) {
-          await tvPage.getByRole('button', { name: /All 20 Games Library/ }).click();
+          await tvPage.getByRole('button', { name: /All \d+ Games Library/ }).click();
         }
         totalPlayed += 1;
       }

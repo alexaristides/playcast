@@ -27,6 +27,11 @@ interface Chimney {
   delivered: boolean;
 }
 
+// Payouts match the How-To-Play card and the "3x GOLD!" label on the TV: gold is exactly 3x a normal delivery.
+const NORMAL_POINTS = 100;
+const GOLDEN_POINTS = NORMAL_POINTS * 3;
+const SMOKY_PENALTY = 40;
+
 export class ChimneyGame extends BaseGame {
   private pilots: Record<string, Pilot> = {};
   private gifts: FallingGift[] = [];
@@ -109,9 +114,10 @@ export class ChimneyGame extends BaseGame {
       g.vy += 0.55 * dt;
 
       if (g.y >= 0.76) {
-        // Check chimney hit
+        // Check chimney hit. A chimney that already has its present is closed: it pays exactly once.
         let hit: Chimney | null = null;
         for (const c of this.chimneys) {
+          if (c.delivered) continue;
           if (Math.abs(c.x - g.x) < 0.068) {
             hit = c;
             break;
@@ -120,8 +126,8 @@ export class ChimneyGame extends BaseGame {
         if (hit) {
           const pilot = this.pilots[g.ownerId];
           if (hit.kind === 'smoky') {
-            this.addScore(g.ownerId, -25);
-            this.playerStatus[g.ownerId] = 'Smoky Grinch Chimney! -25';
+            this.addScore(g.ownerId, -SMOKY_PENALTY);
+            this.playerStatus[g.ownerId] = `Smoky Grinch Chimney! -${SMOKY_PENALTY}`;
             this.emitSound('wrong');
           } else if (hit.kind === 'golden') {
             hit.delivered = true;
@@ -129,16 +135,18 @@ export class ChimneyGame extends BaseGame {
               pilot.deliveries += 1;
               pilot.goldenHits += 1;
             }
-            this.addScore(g.ownerId, 180);
-            this.playerStatus[g.ownerId] = 'GOLDEN CHIMNEY!! +180 ⭐';
+            this.addScore(g.ownerId, GOLDEN_POINTS);
+            this.playerStatus[g.ownerId] = `GOLDEN CHIMNEY!! +${GOLDEN_POINTS} ⭐`;
             this.emitSound('strike');
           } else {
             hit.delivered = true;
             if (pilot) pilot.deliveries += 1;
-            this.addScore(g.ownerId, 75);
-            this.playerStatus[g.ownerId] = 'Delivered! +75 🎁';
+            this.addScore(g.ownerId, NORMAL_POINTS);
+            this.playerStatus[g.ownerId] = `Delivered! +${NORMAL_POINTS} 🎁`;
             this.emitSound('bell');
           }
+        } else if (this.chimneys.some((c) => c.delivered && Math.abs(c.x - g.x) < 0.068)) {
+          this.playerStatus[g.ownerId] = 'Already delivered — find a lit chimney!';
         }
         this.gifts.splice(i, 1);
       }
@@ -148,9 +156,9 @@ export class ChimneyGame extends BaseGame {
   protected onBotStep(botId: string, _dt: number, pulse: boolean): void {
     const p = this.pilots[botId];
     if (!p) return;
-    // Target best non-smoky chimney in view
+    // Target best non-smoky chimney in view that still needs a present
     const target = this.chimneys
-      .filter((c) => c.kind !== 'smoky' && c.x > 0.14 && c.x < 0.88)
+      .filter((c) => c.kind !== 'smoky' && !c.delivered && c.x > 0.14 && c.x < 0.88)
       .sort((a, b) => (b.kind === 'golden' ? 1 : 0) - (a.kind === 'golden' ? 1 : 0))[0];
     if (target) {
       // Lead the scrolling chimney slightly
@@ -159,6 +167,9 @@ export class ChimneyGame extends BaseGame {
       if (pulse && Math.abs(leadX - p.x) < 0.08 && p.dropCd <= 0) {
         this.handleInput(botId, { type: 'drop' });
       }
+    } else {
+      // Nothing left to deliver in view: drift back toward where new roofs scroll in.
+      p.steer = clamp((0.62 - p.x) * 3, -1, 1);
     }
   }
 

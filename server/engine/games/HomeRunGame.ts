@@ -36,6 +36,20 @@ const PITCHES: PitchSpec[] = [
   { name: 'GOLDEN MONEYBALL 2x!', speed: 0.85, curve: -0.1, golden: true },
 ];
 
+/** Sweet spot of the pitch (pitchZ runs 1.0 at the mound -> 0 at the catcher). */
+const SWEET_Z = 0.15;
+/**
+ * A swing only commits the batter once the ball is this close. Anything earlier is a back-swing / phone
+ * twitch at pitch release: it is ignored and the batter may still swing at this pitch. Between this line
+ * and the hit window (z 0.55 -> 0.37, roughly the last quarter-second) a swing is a genuine EARLY miss.
+ */
+const COMMIT_Z = 0.55;
+
+/** Per-step probability for a bot action tuned as `per50ms` on the old 20 Hz loop, for any tick length. */
+function botChance(per50ms: number, dt: number): boolean {
+  return Math.random() < 1 - Math.pow(1 - per50ms, dt / 0.05);
+}
+
 export class HomeRunGame extends BaseGame {
   private batters: Record<string, BatterState> = {};
   private pitchIdx = 0;
@@ -65,11 +79,18 @@ export class HomeRunGame extends BaseGame {
     const b = this.batters[playerId];
     if (!b || b.swungThisPitch || !this.pitchActive) return;
 
+    if (this.pitchZ > COMMIT_Z) {
+      // Wind-up while the ball has barely left the mound: show the waggle, but don't burn the pitch.
+      if (b.swingAnim <= 0) b.swingAnim = 0.2;
+      this.playerStatus[playerId] = 'Wait for it… swing at the plate!';
+      return;
+    }
+
     b.swungThisPitch = true;
     b.swingAnim = 0.4;
     const spec = PITCHES[this.pitchIdx];
     const mult = spec.golden ? 2 : 1;
-    const err = Math.abs(this.pitchZ - 0.15);
+    const err = Math.abs(this.pitchZ - SWEET_Z);
 
     if (err <= 0.055) {
       const dist = Math.round(randRange(430, 495));
@@ -95,7 +116,7 @@ export class HomeRunGame extends BaseGame {
       b.ballFlight = { active: true, x: 0.5, y: 0.82, vx: randRange(-0.5, 0.5), vy: -0.62, isHr: false };
       this.emitSound('hit');
     } else {
-      b.lastCallout = this.pitchZ > 0.15 ? 'EARLY SWING!' : 'LATE SWING!';
+      b.lastCallout = this.pitchZ > SWEET_Z ? 'EARLY SWING!' : 'LATE SWING!';
       this.emitSound('wrong');
     }
     this.playerStatus[playerId] = b.lastCallout;
@@ -148,11 +169,11 @@ export class HomeRunGame extends BaseGame {
     }
   }
 
-  protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, _pulse: boolean): void {
     const b = this.batters[botId];
     if (!b || !this.pitchActive || b.swungThisPitch) return;
     // Bot swings near z=0.15 with realistic timing spread
-    if (this.pitchZ <= 0.27 && this.pitchZ >= 0.04 && Math.random() < 0.36) {
+    if (this.pitchZ <= 0.27 && this.pitchZ >= 0.04 && botChance(0.36, dt)) {
       this.handleInput(botId, { type: 'swing' });
     }
   }

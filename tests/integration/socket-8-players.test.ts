@@ -76,10 +76,10 @@ describe('Live Full-Stack Socket.IO Stress Test — TV + 8 Phone Controllers', (
     await server?.stop();
   });
 
-  it('serves health, network, QR code data URL, and all 20 games via REST API', async () => {
+  it('serves health, network, QR code data URL, and all 21 games via REST API', async () => {
     const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
     expect(health.status).toBe('ok');
-    expect(health.gamesCount).toBe(20);
+    expect(health.gamesCount).toBe(21);
     expect(health.totalPlayers).toBe(8);
 
     const qr = await fetch(`${baseUrl}/api/qr?url=${encodeURIComponent(`${baseUrl}/play/${roomCode}`)}`).then((r) =>
@@ -88,7 +88,7 @@ describe('Live Full-Stack Socket.IO Stress Test — TV + 8 Phone Controllers', (
     expect(qr.dataUrl).toMatch(/^data:image\/png;base64,/);
 
     const gamesResp = await fetch(`${baseUrl}/api/games`).then((r) => r.json());
-    expect(gamesResp.games.length).toBe(20);
+    expect(gamesResp.games.length).toBe(21);
   });
 
   it('rejects a 9th phone gracefully and delivers lobby reactions to TV', async () => {

@@ -12,6 +12,19 @@ interface MemoryPlayer {
   flashTimer: number;
 }
 
+/**
+ * Round pacing. All five rounds must fit inside the game clock (78 s in the catalogue) even when a
+ * player never clears a round and every repeat timer runs out:
+ *   sum over L = 3..7 of (0.6 + 0.7 L  +  4.5 + 1.0 L  +  1.3) = 74.5 s.
+ * (It used to need ~84 s against a 60 s clock, so round 5 was cut off or never reached.)
+ */
+const WATCH_LEAD_IN = 0.6;
+const WATCH_LIT = 0.5;
+const WATCH_GAP = 0.2;
+const REPEAT_BASE = 4.5;
+const REPEAT_PER_NOTE = 1.0;
+const BETWEEN_ROUNDS = 1.3;
+
 export class MemoryGame extends BaseGame {
   private memPlayers: Record<string, MemoryPlayer> = {};
   private round = 1;
@@ -19,7 +32,7 @@ export class MemoryGame extends BaseGame {
   private sequence: number[] = [];
   private memPhase: 'watch' | 'repeat' | 'between' = 'watch';
   private showIdx = 0;
-  private showTimer = 0.7;
+  private showTimer = WATCH_LEAD_IN;
   private litPad: number | null = null;
   private repeatTimer = 9.0;
   private finishOrder: string[] = [];
@@ -44,7 +57,7 @@ export class MemoryGame extends BaseGame {
     this.round = r;
     this.memPhase = 'watch';
     this.showIdx = 0;
-    this.showTimer = 0.65;
+    this.showTimer = WATCH_LEAD_IN;
     this.litPad = null;
     this.finishOrder = [];
     const seqLen = 2 + r; // 3, 4, 5, 6, 7 notes
@@ -116,20 +129,21 @@ export class MemoryGame extends BaseGame {
     if (this.memPhase === 'watch') {
       this.showTimer -= dt;
       if (this.showTimer <= 0) {
+        // Timers carry their overshoot (+=) so the show takes the same time at any tick rate.
         if (this.litPad !== null) {
           // Gap between flashes
           this.litPad = null;
-          this.showTimer = 0.22;
+          this.showTimer += WATCH_GAP;
           return;
         }
         if (this.showIdx < this.sequence.length) {
           this.litPad = this.sequence[this.showIdx];
           this.emitSound('bell', 0.85 + this.litPad * 0.2);
           this.showIdx += 1;
-          this.showTimer = 0.52;
+          this.showTimer += WATCH_LIT;
         } else {
           this.memPhase = 'repeat';
-          this.repeatTimer = 5.5 + this.sequence.length * 1.1;
+          this.repeatTimer = REPEAT_BASE + this.sequence.length * REPEAT_PER_NOTE;
           this.hudMessage = `YOUR TURN! Repeat all ${this.sequence.length} bells on your phone!`;
           for (const mp of Object.values(this.memPlayers)) {
             this.playerStatus[mp.playerId] = `Repeat ${this.sequence.length} bells!`;
@@ -142,10 +156,12 @@ export class MemoryGame extends BaseGame {
 
     if (this.memPhase === 'repeat') {
       this.repeatTimer -= dt;
-      const allCleared = Object.values(this.memPlayers).every((m) => m.completedRound);
+      // Only connected phones can hold the round open (a dropped phone can never clear it).
+      const waitingOn = Object.values(this.memPlayers).filter((m) => this.playerMap.get(m.playerId)?.connected !== false);
+      const allCleared = waitingOn.length > 0 && waitingOn.every((m) => m.completedRound);
       if (allCleared || this.repeatTimer <= 0) {
         this.memPhase = 'between';
-        this.showTimer = 1.5;
+        this.showTimer = BETWEEN_ROUNDS;
         this.hudMessage = `${this.finishOrder.length}/${this.players.length} players nailed the melody!`;
       }
       return;

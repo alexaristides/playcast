@@ -1,8 +1,123 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface VirtualJoystickProps {
   color: string;
   onMove: (x: number, y: number) => void;
+}
+
+/** Stick packets are sent at most this often while the thumb moves (the server ticks at ~30 Hz). */
+export const STICK_SEND_INTERVAL_MS = 30;
+/**
+ * While the thumb rests on the stick without moving, its value is re-sent this often. The server
+ * drops input outside the playing phase (countdown, round breaks) and forgets it when a phone
+ * reconnects, so without this a stick held still stayed dead until the thumb happened to move.
+ */
+export const STICK_HOLD_RESEND_MS = 200;
+
+export interface StickSender {
+  /** Thumb moved to (x, y). `force` sends right now (used for the first touch). */
+  push(x: number, y: number, force?: boolean): void;
+  /** Thumb lifted: sends (0, 0) immediately and drops anything still queued. */
+  release(): void;
+  /** Stops all timers (component unmount). Sends (0, 0) first if the stick was still held. */
+  dispose(): void;
+}
+
+/**
+ * Throttle for joystick packets, kept free of React / DOM so it can be unit tested.
+ *
+ *  - leading send: the first movement goes out immediately;
+ *  - at most one packet per `intervalMs` while the thumb keeps moving;
+ *  - TRAILING send: the newest position is always delivered once the interval has passed, so the
+ *    final thumb position can never be swallowed by the throttle (it used to be: a quick flick
+ *    that ended inside the throttle window left the avatar walking in the old direction);
+ *  - release always sends (0, 0) immediately and cancels anything queued, so a stale direction can
+ *    never arrive after the stop.
+ */
+export function createStickSender(
+  send: (x: number, y: number) => void,
+  opts: {
+    intervalMs?: number;
+    holdResendMs?: number;
+    now?: () => number;
+  } = {}
+): StickSender {
+  const intervalMs = opts.intervalMs ?? STICK_SEND_INTERVAL_MS;
+  const holdResendMs = opts.holdResendMs ?? STICK_HOLD_RESEND_MS;
+  const now = opts.now ?? (() => Date.now());
+
+  let held = false;
+  let latestX = 0;
+  let latestY = 0;
+  let sentX = 0;
+  let sentY = 0;
+  let lastSentAt = -Infinity;
+  let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+  let holdTimer: ReturnType<typeof setInterval> | null = null;
+
+  const emit = (x: number, y: number) => {
+    sentX = x;
+    sentY = y;
+    lastSentAt = now();
+    send(x, y);
+  };
+
+  const clearTrailing = () => {
+    if (trailingTimer !== null) {
+      clearTimeout(trailingTimer);
+      trailingTimer = null;
+    }
+  };
+
+  const clearHold = () => {
+    if (holdTimer !== null) {
+      clearInterval(holdTimer);
+      holdTimer = null;
+    }
+  };
+
+  const flushTrailing = () => {
+    trailingTimer = null;
+    if (!held) return;
+    if (latestX !== sentX || latestY !== sentY) emit(latestX, latestY);
+  };
+
+  return {
+    push(x, y, force = false) {
+      latestX = x;
+      latestY = y;
+      if (!held) {
+        held = true;
+        if (holdResendMs > 0) {
+          holdTimer = setInterval(() => {
+            if (held && now() - lastSentAt >= holdResendMs) emit(latestX, latestY);
+          }, holdResendMs);
+        }
+      }
+      const wait = intervalMs - (now() - lastSentAt);
+      if (force || wait <= 0) {
+        clearTrailing();
+        emit(x, y);
+        return;
+      }
+      if (trailingTimer === null) trailingTimer = setTimeout(flushTrailing, wait);
+    },
+    release() {
+      held = false;
+      latestX = 0;
+      latestY = 0;
+      clearTrailing();
+      clearHold();
+      emit(0, 0);
+    },
+    dispose() {
+      const wasHeld = held;
+      held = false;
+      clearTrailing();
+      clearHold();
+      if (wasHeld) emit(0, 0);
+    },
+  };
 }
 
 /**
@@ -12,10 +127,38 @@ interface VirtualJoystickProps {
 export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ color, onMove }) => {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
-  const lastEmitRef = useRef(0);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
   const maxR = 56;
+
+  // Always call the newest onMove (the parent re-creates it on every render).
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+  const senderRef = useRef<StickSender | null>(null);
+  if (senderRef.current === null) {
+    senderRef.current = createStickSender((x, y) => onMoveRef.current(x, y));
+  }
+
+  useEffect(() => {
+    // StrictMode mounts twice in dev: make sure a live sender exists after the first cleanup.
+    if (senderRef.current === null) {
+      senderRef.current = createStickSender((x, y) => onMoveRef.current(x, y));
+    }
+    return () => {
+      // Unmounting with the thumb still down (game ended, layout switched): stop cleanly.
+      senderRef.current?.dispose();
+      senderRef.current = null;
+      pointerIdRef.current = null;
+    };
+  }, []);
+
+  const releaseStick = () => {
+    if (pointerIdRef.current === null) return;
+    pointerIdRef.current = null;
+    setActive(false);
+    setKnob({ x: 0, y: 0 });
+    senderRef.current?.release();
+  };
 
   const updateFromClient = (clientX: number, clientY: number, force = false) => {
     const el = baseRef.current;
@@ -32,11 +175,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ color, onMove 
     }
     setKnob({ x: dx, y: dy });
 
-    const now = Date.now();
-    if (force || now - lastEmitRef.current >= 42) {
-      lastEmitRef.current = now;
-      onMove(Number((dx / maxR).toFixed(3)), Number((dy / maxR).toFixed(3)));
-    }
+    senderRef.current?.push(Number((dx / maxR).toFixed(3)), Number((dy / maxR).toFixed(3)), force);
   };
 
   return (
@@ -55,16 +194,17 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ color, onMove 
       }}
       onPointerUp={(e) => {
         if (pointerIdRef.current !== e.pointerId) return;
-        pointerIdRef.current = null;
-        setActive(false);
-        setKnob({ x: 0, y: 0 });
-        onMove(0, 0);
+        releaseStick();
       }}
-      onPointerCancel={() => {
-        pointerIdRef.current = null;
-        setActive(false);
-        setKnob({ x: 0, y: 0 });
-        onMove(0, 0);
+      onPointerCancel={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        releaseStick();
+      }}
+      onLostPointerCapture={(e) => {
+        // The OS / browser took the touch away without a pointerup (notification shade, gesture
+        // navigation, alert): treat it as a release so the avatar never keeps walking.
+        if (pointerIdRef.current !== e.pointerId) return;
+        releaseStick();
       }}
       className="controller-surface relative w-48 h-48 rounded-full flex items-center justify-center"
       style={{
@@ -83,11 +223,13 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ color, onMove 
 
       {/* Sculpted Concave Thumbstick Cap */}
       <div
-        className="w-22 h-22 rounded-full pointer-events-none transition-transform duration-75 flex items-center justify-center"
+        className="w-22 h-22 rounded-full pointer-events-none flex items-center justify-center"
         style={{
           width: 84,
           height: 84,
           transform: `translate(${knob.x}px, ${knob.y}px)`,
+          // Glued to the thumb while held (no easing = no visual lag); springs back on release.
+          transition: active ? 'none' : 'transform 90ms ease-out',
           background: `radial-gradient(circle at 32% 28%, #FFFFFF55 0%, ${color} 45%, #0F172A 120%)`,
           boxShadow: '0 10px 22px rgba(0,0,0,0.65), inset 0 2px 3px rgba(255,255,255,0.65)',
           border: '3px solid rgba(255,255,255,0.88)',

@@ -54,13 +54,18 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, players, theme, onR
   const loopPoints = [...BOARD_TILES, BOARD_TILES[0]].map((t) => `${t.x},${t.y}`).join(' ');
 
   return (
-    <div className="relative z-10 h-full w-full flex flex-col p-4 gap-3.5">
+    <div
+      data-testid="tv-board"
+      className="relative z-10 h-full w-full flex flex-col p-3 wide:p-4 gap-3 wide:gap-3.5 overflow-y-auto overscroll-contain wide:overflow-hidden"
+    >
       {/* Arcade Top Board HUD */}
-      <div className={`flex items-center justify-between px-5 py-2.5 rounded-[1.75rem] ${glass}`}>
-        <div className="flex items-center gap-3.5">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 px-4 wide:px-5 py-2.5 rounded-[1.75rem] shrink-0 ${glass}`}
+      >
+        <div className="flex items-center gap-3 wide:gap-3.5 min-w-0">
           <BrandCrest theme="christmas" size={44} />
           <div>
-            <h1 className="font-arcade text-2xl tracking-wide leading-none game-stroke-sm">North Pole Star Trail</h1>
+            <h1 className="font-arcade text-lg sm:text-2xl tracking-wide leading-none game-stroke-sm">North Pole Star Trail</h1>
             <p className="text-xs md:text-sm opacity-90 mt-1 flex items-center gap-1.5 font-extrabold">
               <span>
                 Turn <span className="text-amber-300">{board.turn}</span> of {board.maxTurns}
@@ -76,28 +81,29 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, players, theme, onR
         </div>
 
         {/* Active Turn Banner */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 wide:gap-3 ml-auto">
           {board.subPhase === 'rolling' && roller && (
-            <div className="flex items-center gap-2.5 px-5 py-2 rounded-2xl btn-3d-gold !transform-none font-display font-bold text-base shadow-xl animate-pulse-glow">
+            <div className="flex items-center gap-2.5 px-3 sm:px-5 py-2 rounded-2xl btn-3d-gold !transform-none font-display font-bold text-sm sm:text-base shadow-xl animate-pulse-glow">
               <Die3DSvg value={6} size={26} />
               <span>{roller.name}&apos;s Turn — Shake Phone to Roll!</span>
             </div>
           )}
           {board.subPhase === 'star_offer' && starBuyer && (
-            <div className="flex items-center gap-2.5 px-5 py-2 rounded-2xl btn-3d-gold !transform-none font-display font-bold text-base shadow-xl">
+            <div className="flex items-center gap-2.5 px-3 sm:px-5 py-2 rounded-2xl btn-3d-gold !transform-none font-display font-bold text-sm sm:text-base shadow-xl">
               <GoldStarSvg size={22} />
               <span>{starBuyer.name}: Buy a Golden Star on your phone!</span>
             </div>
           )}
           {board.subPhase === 'pre_minigame' && upcomingGame && (
-            <div className="flex items-center gap-2.5 px-5 py-2 rounded-2xl btn-3d-primary !transform-none text-white font-display font-bold text-base shadow-xl animate-bounce-soft">
+            <div className="flex items-center gap-2.5 px-3 sm:px-5 py-2 rounded-2xl btn-3d-primary !transform-none text-white font-display font-bold text-sm sm:text-base shadow-xl animate-bounce-soft">
               <GameEmblem gameId={upcomingGame.id} size={26} />
               <span>MINIGAME NEXT: {upcomingGame.title}!</span>
             </div>
           )}
           <button
+            data-testid="board-exit-btn"
             onClick={onReturnLobby}
-            className={`tactile-btn px-4 py-2 rounded-2xl text-sm font-black border-2 ${
+            className={`tactile-btn shrink-0 px-4 py-2 rounded-2xl text-sm font-black border-2 ${
               isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-white/15 hover:bg-white/25 border-white/25'
             }`}
           >
@@ -107,9 +113,9 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, players, theme, onR
       </div>
 
       {/* Main Split: Mario-Party Illustrated Island Board + Standings */}
-      <div className="flex-1 grid grid-cols-12 gap-4 min-h-0">
+      <div className="flex flex-col wide:grid wide:grid-cols-12 gap-3 wide:gap-4 wide:flex-1 wide:min-h-0">
         {/* Genuine Studio-Painted North Pole Island Board */}
-        <div className="col-span-9 relative rounded-[2rem] overflow-hidden border-[3px] border-white/45 shadow-2xl bg-sky-950">
+        <div className="wide:col-span-9 relative shrink-0 wide:shrink aspect-[4/3] landscape:aspect-[2/1] wide:aspect-auto rounded-[2rem] overflow-hidden border-[3px] border-white/45 shadow-2xl bg-sky-950">
           <img
             src="/art/board-northpole.jpg"
             alt="North Pole Star Trail Island"
@@ -238,7 +244,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ board, players, theme, onR
         </div>
 
         {/* Right Sidebar: Live Star & Coin Standings */}
-        <div className={`col-span-3 rounded-[2rem] p-4 flex flex-col gap-2.5 overflow-y-auto ${glass}`}>
+        <div className={`wide:col-span-3 rounded-[2rem] p-4 flex flex-col gap-2.5 wide:overflow-y-auto ${glass}`}>
           <div className="flex items-center justify-between px-1 mb-0.5">
             <h2 className="font-display font-bold text-lg">Standings</h2>
             <span className="text-[11px] font-black uppercase tracking-wider opacity-75">{players.length} Players</span>

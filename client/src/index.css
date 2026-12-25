@@ -29,6 +29,17 @@
   }
 }
 
+/* Full visible viewport height. 100dvh excludes mobile browser toolbars; 100vh is the fallback for
+   older Smart TV browsers that do not know the dvh unit. */
+.h-viewport {
+  height: 100vh;
+  height: 100dvh;
+}
+.min-h-viewport {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 /* Controller phone safe-touch classes */
 .controller-surface {
   touch-action: none;

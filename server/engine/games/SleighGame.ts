@@ -12,6 +12,8 @@ interface SleighRacer {
   slowTimer: number;
   gatesCleared: number;
   finishedRank: number | null;
+  /** True while the racer is being towed along the bottom edge of the shared camera view. */
+  catchUp: boolean;
 }
 
 interface TrackObject {
@@ -23,6 +25,18 @@ interface TrackObject {
 }
 
 const TRACK_LENGTH = 900;
+
+// Shared TV camera: the view spans VIEW_SPAN metres of track and the leader rides VIEW_LEAD metres above
+// its bottom edge. Everything a racer can collide with has to be inside that view.
+const VIEW_SPAN = 140;
+const VIEW_LEAD = 35;
+/** A racer can never drop more than this far behind the leader (keeps them just inside the view). */
+const MAX_TRAIL = 23;
+/** Collision half-widths, as a fraction of track/screen width. The TV sizes its sprites from these. */
+const GATE_HALF_WIDTH = 0.115;
+const OBSTACLE_HALF_WIDTH = 0.068;
+/** Collision half-length along the track, in metres. */
+const HIT_HALF_LENGTH = 8;
 
 export class SleighGame extends BaseGame {
   private racers: Record<string, SleighRacer> = {};
@@ -45,6 +59,7 @@ export class SleighGame extends BaseGame {
         slowTimer: 0,
         gatesCleared: 0,
         finishedRank: null,
+        catchUp: false,
       };
       this.playerStatus[p.id] = '0% · Steer & Boost!';
     });
@@ -84,12 +99,14 @@ export class SleighGame extends BaseGame {
   }
 
   protected onTick(dt: number): void {
-    let allFinished = true;
+    const racing = Object.values(this.racers).filter((r) => r.finishedRank === null);
+    if (racing.length === 0) {
+      this.forceFinish();
+      return;
+    }
 
-    for (const r of Object.values(this.racers)) {
-      if (r.finishedRank !== null) continue;
-      allFinished = false;
-
+    // Pass 1: everyone drives.
+    for (const r of racing) {
       if (r.turboTimer > 0) r.turboTimer = Math.max(0, r.turboTimer - dt);
       if (r.slowTimer > 0) r.slowTimer = Math.max(0, r.slowTimer - dt);
 
@@ -98,18 +115,27 @@ export class SleighGame extends BaseGame {
       r.x = clamp(r.x + r.steer * 0.55 * dt, 0.11, 0.89);
       r.dist += r.speed * dt;
       r.turboEnergy = Math.min(100, r.turboEnergy + dt * 6);
+    }
+
+    // Pass 2: the camera follows the front of the pack, so nobody may fall out of its view. A racer who
+    // drops to the bottom edge is towed along it — still last, still slowed — which guarantees that the
+    // gates and trees they can hit are the ones drawn around them on the TV.
+    const towLine = this.leadDist() - MAX_TRAIL;
+    for (const r of racing) {
+      r.catchUp = r.dist < towLine;
+      if (r.catchUp) r.dist = towLine;
 
       // Check track objects near racer
       for (const obj of this.objects) {
         if (obj.hitBy.has(r.playerId)) continue;
-        if (Math.abs(obj.dist - r.dist) < 8) {
-          if (obj.kind === 'gate' && Math.abs(obj.x - r.x) < 0.115) {
+        if (Math.abs(obj.dist - r.dist) < HIT_HALF_LENGTH) {
+          if (obj.kind === 'gate' && Math.abs(obj.x - r.x) < GATE_HALF_WIDTH) {
             obj.hitBy.add(r.playerId);
             r.gatesCleared += 1;
             r.turboEnergy = Math.min(100, r.turboEnergy + 30);
             this.addScore(r.playerId, 35);
             this.emitSound('coin');
-          } else if (obj.kind !== 'gate' && Math.abs(obj.x - r.x) < 0.068) {
+          } else if (obj.kind !== 'gate' && Math.abs(obj.x - r.x) < OBSTACLE_HALF_WIDTH) {
             obj.hitBy.add(r.playerId);
             r.slowTimer = 1.0;
             r.turboTimer = 0;
@@ -123,6 +149,7 @@ export class SleighGame extends BaseGame {
 
       if (r.dist >= TRACK_LENGTH) {
         r.dist = TRACK_LENGTH;
+        r.catchUp = false;
         this.finishedCount += 1;
         r.finishedRank = this.finishedCount;
         const placeBonus = Math.max(60, 280 - (this.finishedCount - 1) * 35);
@@ -132,9 +159,19 @@ export class SleighGame extends BaseGame {
       }
     }
 
-    if (allFinished) {
+    if (Object.values(this.racers).every((r) => r.finishedRank !== null)) {
       this.forceFinish();
     }
+  }
+
+  /** Distance of the front of the pack (finished racers count as parked on the finish line). */
+  private leadDist(): number {
+    return Math.max(...Object.values(this.racers).map((r) => r.dist), 0);
+  }
+
+  /** Track distance at the bottom edge of the TV view. */
+  private camDist(): number {
+    return Math.max(0, this.leadDist() - VIEW_LEAD);
   }
 
   protected onFinish(): void {
@@ -169,20 +206,26 @@ export class SleighGame extends BaseGame {
   }
 
   protected serializeState(): Record<string, unknown> {
-    const leadDist = Math.max(...Object.values(this.racers).map((r) => r.dist), 0);
-    const camDist = Math.max(0, leadDist - 35);
+    const camDist = this.camDist();
+    const relYOf = (dist: number) => 1 - (dist - camDist) / VIEW_SPAN;
     const visibleObjects = this.objects
-      .filter((o) => o.dist >= camDist - 15 && o.dist <= camDist + 145)
+      .filter((o) => o.dist >= camDist - 15 && o.dist <= camDist + VIEW_SPAN + 5)
       .map((o) => ({
         id: o.id,
         kind: o.kind,
         x: Number(o.x.toFixed(3)),
-        relY: Number((1 - (o.dist - camDist) / 140).toFixed(3)),
+        relY: Number(relYOf(o.dist).toFixed(3)),
       }));
+    const finishRelY = relYOf(TRACK_LENGTH);
 
     return {
       trackLength: TRACK_LENGTH,
       camDist: Math.round(camDist),
+      // Geometry the TV needs so that what it draws is exactly what the server collides with.
+      gateHalfWidth: GATE_HALF_WIDTH,
+      obstacleHalfWidth: OBSTACLE_HALF_WIDTH,
+      hitHalfLengthRelY: Number((HIT_HALF_LENGTH / VIEW_SPAN).toFixed(4)),
+      finishRelY: finishRelY >= -0.1 && finishRelY <= 1.1 ? Number(finishRelY.toFixed(3)) : null,
       objects: visibleObjects,
       racers: this.players.map((p) => {
         const r = this.racers[p.id];
@@ -193,11 +236,12 @@ export class SleighGame extends BaseGame {
           avatarId: p.avatarId,
           x: Number(r.x.toFixed(3)),
           dist: Math.round(r.dist),
-          relY: Number(clamp(1 - (r.dist - camDist) / 140, 0.08, 0.96).toFixed(3)),
+          relY: Number(clamp(relYOf(r.dist), 0.08, 0.96).toFixed(3)),
           pct: Math.min(100, Math.round((r.dist / TRACK_LENGTH) * 100)),
           turbo: r.turboTimer > 0,
           turboEnergy: Math.round(r.turboEnergy),
           slowed: r.slowTimer > 0,
+          catchUp: r.catchUp,
           finishedRank: r.finishedRank,
         };
       }),

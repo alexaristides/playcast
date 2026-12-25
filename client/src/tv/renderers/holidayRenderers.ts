@@ -8,6 +8,8 @@ import {
   type PlayerMetaMap,
 } from './renderUtils';
 
+import { fitArena } from './partyRenderers';
+
 export function renderSnowball(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -25,8 +27,13 @@ export function renderSnowball(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  const pad = 38;
-  drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, 28);
+  // Play field letterboxed to the simulated 16:9 arena; every radius below is the server's real
+  // hit radius (arena units * arena.unit px), so a snowball that visibly misses really misses.
+  const arena = fitArena(w, h, 38);
+  const playerR = Number(state.playerRadius ?? 0.032) * arena.unit;
+  const ballR = Number(state.ballRadius ?? 0.015) * arena.unit;
+  const powerupR = Number(state.powerupRadius ?? 0.022) * arena.unit;
+  drawRoundedRect(ctx, arena.x, arena.y, arena.w, arena.h, 28);
   ctx.fillStyle = 'rgba(255,255,255,0.45)';
   ctx.fill();
   ctx.strokeStyle = '#FFFFFF';
@@ -42,9 +49,9 @@ export function renderSnowball(
   // Carved snow-brick igloo forts with shadows
   const forts = (state.forts as Array<{ x: number; y: number; r: number }>) || [];
   for (const ft of forts) {
-    const fx = pad + ft.x * (w - pad * 2);
-    const fy = pad + ft.y * (h - pad * 2);
-    const fr = ft.r * Math.min(w, h);
+    const fx = arena.x + ft.x * arena.w;
+    const fy = arena.y + ft.y * arena.h;
+    const fr = ft.r * arena.unit;
 
     ctx.fillStyle = 'rgba(14, 116, 144, 0.18)';
     ctx.beginPath();
@@ -74,14 +81,14 @@ export function renderSnowball(
   // Peppermint Candy Cane triple-shot powerups (vector art!)
   const powerups = (state.powerups as Array<{ x: number; y: number }>) || [];
   for (const pu of powerups) {
-    const px = pad + pu.x * (w - pad * 2);
-    const py = pad + pu.y * (h - pad * 2) + Math.sin(time * 7) * 4;
+    const px = arena.x + pu.x * arena.w;
+    const py = arena.y + pu.y * arena.h + Math.sin(time * 7) * 4;
     ctx.save();
     ctx.shadowColor = '#FACC15';
     ctx.shadowBlur = 16;
     ctx.fillStyle = '#FEF08A';
     ctx.beginPath();
-    ctx.arc(px, py, 20, 0, Math.PI * 2);
+    ctx.arc(px, py, powerupR, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#EF4444';
     ctx.lineWidth = 5;
@@ -100,27 +107,29 @@ export function renderSnowball(
   // Flying snowballs with ice-blue trails
   const balls = (state.balls as Array<{ x: number; y: number; color: string }>) || [];
   for (const b of balls) {
-    const bx = pad + b.x * (w - pad * 2);
-    const by = pad + b.y * (h - pad * 2);
+    const bx = arena.x + b.x * arena.w;
+    const by = arena.y + b.y * arena.h;
     ctx.fillStyle = 'rgba(15,23,42,0.16)';
     ctx.beginPath();
-    ctx.arc(bx, by + 6, 8, 0, Math.PI * 2);
+    ctx.arc(bx, by + 6, ballR * 0.85, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = b.color;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(bx, by, 9.5, 0, Math.PI * 2);
+    ctx.arc(bx, by, ballR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
   const fighters = (state.fighters as Array<Record<string, unknown>>) || [];
   for (const f of fighters) {
-    const fx = pad + Number(f.x) * (w - pad * 2);
-    const fy = pad + Number(f.y) * (h - pad * 2);
-    const angle = Math.atan2(Number(f.aimY || 0), Number(f.aimX || 1));
-    drawPlayerToken(ctx, fx, fy, 23, String(f.color), String(f.name), {
+    const fx = arena.x + Number(f.x) * arena.w;
+    const fy = arena.y + Number(f.y) * arena.h;
+    // aimX / aimY are an on-screen direction (the arena is isotropic), so this is the true throw angle.
+    // (`?? 1`, not `|| 1`: an aimX of exactly 0 means straight up / down, not "missing".)
+    const angle = Math.atan2(Number(f.aimY ?? 0), Number(f.aimX ?? 1));
+    drawPlayerToken(ctx, fx, fy, playerR, String(f.color), String(f.name), {
       playerId: String(f.playerId),
       meta,
       highlight: Boolean(f.triple),
@@ -128,6 +137,46 @@ export function renderSnowball(
       badge: Boolean(f.hitFlash) ? 'HIT!' : Boolean(f.triple) ? '3x SHOT!' : undefined,
     });
   }
+}
+
+/**
+ * Sleigh sprite sizing. The server's hitboxes are fractions of the track width (gate: sleigh centre within
+ * `gateHalfWidth`; tree/snowman: centres within `obstacleHalfWidth`), so sprites drawn at fixed pixel
+ * sizes only matched them at one canvas width. Everything is sized from the hitboxes instead:
+ * at scale 1 a sleigh is 20px half-wide and a pine 25px, so they visibly touch at 45px.
+ */
+export function sleighSpriteGeometry(
+  w: number,
+  gateHalfWidth?: number,
+  obstacleHalfWidth?: number
+): {
+  scale: number;
+  gateHalfPx: number;
+  obstacleHalfPx: number;
+  sleighHalfPx: number;
+  pineHalfPx: number;
+  snowmanHalfPx: number;
+  pineScale: number;
+  snowmanScale: number;
+} {
+  const gateHalfPx = (gateHalfWidth && gateHalfWidth > 0 ? gateHalfWidth : 0.115) * w;
+  const obstacleHalfPx = (obstacleHalfWidth && obstacleHalfWidth > 0 ? obstacleHalfWidth : 0.068) * w;
+  const SLEIGH_HALF = 20;
+  const PINE_HALF = 25;
+  const SNOWMAN_HALF = 16;
+  const scale = Math.max(0.7, Math.min(3.5, obstacleHalfPx / (SLEIGH_HALF + PINE_HALF)));
+  const sleighHalfPx = SLEIGH_HALF * scale;
+  const obstacleSpriteHalf = Math.max(4, obstacleHalfPx - sleighHalfPx);
+  return {
+    scale,
+    gateHalfPx,
+    obstacleHalfPx,
+    sleighHalfPx,
+    pineHalfPx: obstacleSpriteHalf,
+    snowmanHalfPx: obstacleSpriteHalf,
+    pineScale: (obstacleSpriteHalf / PINE_HALF) * 1.05,
+    snowmanScale: obstacleSpriteHalf / SNOWMAN_HALF,
+  };
 }
 
 export function renderSleigh(
@@ -169,6 +218,27 @@ export function renderSleigh(
     ctx.stroke();
   }
 
+  // WHAT YOU SEE IS WHAT YOU HIT: the server collides in fractions of the track width, so every sprite
+  // is sized from those same fractions instead of fixed pixels. A gate is cleared when the sleigh's
+  // centre passes between its posts; a tree/snowman is hit when the two sprites touch.
+  const sleighGeo = sleighSpriteGeometry(w, Number(state.gateHalfWidth), Number(state.obstacleHalfWidth));
+  const k = sleighGeo.scale;
+  const gateHalf = sleighGeo.gateHalfPx;
+
+  // Chequered finish line (slides into view at the end of the run)
+  if (typeof state.finishRelY === 'number') {
+    const fy = state.finishRelY * h;
+    const sq = Math.max(10, 14 * k);
+    ctx.save();
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0, fx = w * 0.095; fx < w * 0.905; col++, fx += sq) {
+        ctx.fillStyle = (row + col) % 2 === 0 ? '#0F172A' : '#FFFFFF';
+        ctx.fillRect(fx, fy - sq + row * sq, Math.min(sq, w * 0.905 - fx), sq);
+      }
+    }
+    ctx.restore();
+  }
+
   const objects = (state.objects as Array<{ kind: string; x: number; relY: number }>) || [];
   for (const obj of objects) {
     const ox = obj.x * w;
@@ -177,33 +247,34 @@ export function renderSleigh(
       // Striped peppermint Candy Cane boost gate + glowing gold chevron!
       ctx.save();
       ctx.strokeStyle = '#DC2626';
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 9 * k;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(ox - 62, oy + 4);
-      ctx.lineTo(ox - 62, oy - 38);
-      ctx.moveTo(ox + 62, oy + 4);
-      ctx.lineTo(ox + 62, oy - 38);
+      ctx.moveTo(ox - gateHalf, oy + 4 * k);
+      ctx.lineTo(ox - gateHalf, oy - 38 * k);
+      ctx.moveTo(ox + gateHalf, oy + 4 * k);
+      ctx.lineTo(ox + gateHalf, oy - 38 * k);
       ctx.stroke();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 4;
-      ctx.setLineDash([7, 7]);
+      ctx.lineWidth = 4 * k;
+      ctx.setLineDash([7 * k, 7 * k]);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Overhead boost banner
-      drawRoundedRect(ctx, ox - 64, oy - 48, 128, 16, 8);
+      drawRoundedRect(ctx, ox - gateHalf - 2 * k, oy - 48 * k, gateHalf * 2 + 4 * k, 16 * k, 8 * k);
       ctx.fillStyle = '#FACC15';
       ctx.fill();
       ctx.fillStyle = '#0F172A';
-      ctx.font = '900 10px "Outfit", sans-serif';
+      ctx.font = `900 ${Math.round(10 * k)}px "Outfit", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('BOOST GATE', ox, oy - 36.5);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BOOST GATE', ox, oy - 40 * k);
       ctx.restore();
     } else if (obj.kind === 'tree') {
-      drawLayeredPine(ctx, ox, oy, 1.05);
+      drawLayeredPine(ctx, ox, oy, sleighGeo.pineScale);
     } else {
-      drawSculptedSnowman(ctx, ox, oy, 1.0);
+      drawSculptedSnowman(ctx, ox, oy, sleighGeo.snowmanScale);
     }
   }
 
@@ -214,18 +285,23 @@ export function renderSleigh(
     const color = String(r.color);
     const isTurbo = Boolean(r.turbo);
 
+    // The sleigh is drawn in its own scaled frame so it grows with the track (and with its hitbox).
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.scale(k, k);
+
     // Golden turbo rocket flames behind sleigh!
     if (isTurbo) {
       const fl = 28 + Math.sin(time * 40) * 10;
-      const fg = ctx.createLinearGradient(rx, ry + 20, rx, ry + 20 + fl);
+      const fg = ctx.createLinearGradient(0, 20, 0, 20 + fl);
       fg.addColorStop(0, '#FEF08A');
       fg.addColorStop(0.5, '#F97316');
       fg.addColorStop(1, 'rgba(239,68,68,0)');
       ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.moveTo(rx - 14, ry + 20);
-      ctx.lineTo(rx + 14, ry + 20);
-      ctx.lineTo(rx, ry + 24 + fl);
+      ctx.moveTo(-14, 20);
+      ctx.lineTo(14, 20);
+      ctx.lineTo(0, 24 + fl);
       ctx.closePath();
       ctx.fill();
     }
@@ -234,24 +310,31 @@ export function renderSleigh(
     ctx.strokeStyle = '#FACC15';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(rx - 20, ry - 26);
-    ctx.lineTo(rx - 20, ry + 24);
-    ctx.moveTo(rx + 20, ry - 26);
-    ctx.lineTo(rx + 20, ry + 24);
+    ctx.moveTo(-20, -26);
+    ctx.lineTo(-20, 24);
+    ctx.moveTo(20, -26);
+    ctx.lineTo(20, 24);
     ctx.stroke();
 
-    drawRoundedRect(ctx, rx - 18, ry - 24, 36, 46, 14);
+    drawRoundedRect(ctx, -18, -24, 36, 46, 14);
     ctx.fillStyle = color;
     ctx.fill();
     ctx.strokeStyle = isTurbo ? '#FEF08A' : '#FFFFFF';
     ctx.lineWidth = isTurbo ? 4 : 2.5;
     ctx.stroke();
+    ctx.restore();
 
-    drawPlayerToken(ctx, rx, ry, 19, color, String(r.name), {
+    drawPlayerToken(ctx, rx, ry, 19 * k, color, String(r.name), {
       playerId: String(r.playerId),
       meta,
       highlight: isTurbo,
-      badge: r.finishedRank ? `#${r.finishedRank}` : isTurbo ? 'TURBO!' : `${r.pct}%`,
+      badge: r.finishedRank
+        ? `#${r.finishedRank}`
+        : isTurbo
+        ? 'TURBO!'
+        : r.catchUp
+        ? `CATCH UP! ${r.pct}%`
+        : `${r.pct}%`,
     });
   }
 
@@ -471,10 +554,11 @@ export function renderChimney(
         ctx.fill();
       }
       drawCalloutPill(ctx, cx, roofY - 62, 'SMOKE!', '#475569', '#FFFFFF');
+    } else if (c.delivered) {
+      // A chimney pays once: gold ones stop advertising 3x as soon as their present is in.
+      drawCalloutPill(ctx, cx, roofY - 62, 'DELIVERED!', '#10B981', '#FFFFFF');
     } else if (isGold) {
       drawCalloutPill(ctx, cx, roofY - 66, '3x GOLD!', '#FACC15', '#0F172A');
-    } else if (c.delivered) {
-      drawCalloutPill(ctx, cx, roofY - 62, 'DELIVERED!', '#10B981', '#FFFFFF');
     }
   }
 

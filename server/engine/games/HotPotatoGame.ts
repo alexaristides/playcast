@@ -1,5 +1,15 @@
 import type { PlayerInputPacket } from '../../../shared/types.js';
 import { BaseGame, clamp, pickRandom, randRange, safeNumber } from '../BaseGame.js';
+import { arenaDir, arenaDist, arenaStepX, arenaStepY } from './arenaGeometry.js';
+
+/**
+ * Sizes and speeds are in ARENA UNITS (see arenaGeometry.ts): isotropic on the TV. The renderer
+ * draws tokens at HOTPOTATO_PLAYER_RADIUS, so the bomb passes exactly when two tokens touch.
+ */
+export const HOTPOTATO_PLAYER_RADIUS = 0.03;
+const TAG_DIST = HOTPOTATO_PLAYER_RADIUS * 2;
+const RUN_SPEED = 0.34;
+const BOMB_RUN_SPEED = 0.4;
 
 interface BombRunner {
   playerId: string;
@@ -101,10 +111,10 @@ export class HotPotatoGame extends BaseGame {
       if (r.lungeCd > 0) r.lungeCd = Math.max(0, r.lungeCd - dt);
       if (r.lungeTimer > 0) r.lungeTimer = Math.max(0, r.lungeTimer - dt);
 
-      const baseSpeed = r.hasBomb ? 0.36 : 0.30;
+      const baseSpeed = r.hasBomb ? BOMB_RUN_SPEED : RUN_SPEED;
       const speed = r.lungeTimer > 0 ? baseSpeed * 1.65 : baseSpeed;
-      r.x = clamp(r.x + r.ix * speed * dt, 0.06, 0.94);
-      r.y = clamp(r.y + r.iy * speed * dt, 0.08, 0.92);
+      r.x = clamp(r.x + arenaStepX(r.ix * speed, dt), 0.06, 0.94);
+      r.y = clamp(r.y + arenaStepY(r.iy * speed, dt), 0.08, 0.92);
     }
 
     // Pass bomb on tag collision
@@ -112,7 +122,7 @@ export class HotPotatoGame extends BaseGame {
       if (!holder.hasBomb || holder.tagImmunity > 0) continue;
       for (const target of alive) {
         if (target.playerId === holder.playerId || target.hasBomb || target.tagImmunity > 0) continue;
-        if (Math.hypot(holder.x - target.x, holder.y - target.y) < 0.072) {
+        if (arenaDist(holder.x - target.x, holder.y - target.y) < TAG_DIST) {
           holder.hasBomb = false;
           holder.tagImmunity = 0.7;
           holder.passes += 1;
@@ -157,19 +167,17 @@ export class HotPotatoGame extends BaseGame {
     if (r.hasBomb) {
       // Chase closest non-bomb target
       const targets = alive.filter((x) => !x.hasBomb);
-      const target = targets.sort((a, b) => Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(b.x - r.x, b.y - r.y))[0];
+      const target = targets.sort((a, b) => arenaDist(a.x - r.x, a.y - r.y) - arenaDist(b.x - r.x, b.y - r.y))[0];
       if (target) {
-        const dx = target.x - r.x;
-        const dy = target.y - r.y;
-        const len = Math.max(0.01, Math.hypot(dx, dy));
-        r.ix = dx / len;
-        r.iy = dy / len;
-        if (pulse && len < 0.22 && r.lungeCd <= 0) this.handleInput(botId, { type: 'action' });
+        const dir = arenaDir(target.x - r.x, target.y - r.y);
+        r.ix = dir.x;
+        r.iy = dir.y;
+        if (pulse && dir.dist < 0.22 && r.lungeCd <= 0) this.handleInput(botId, { type: 'action' });
       }
     } else {
       // Run away from closest bomb holder
       const holders = alive.filter((x) => x.hasBomb);
-      const threat = holders.sort((a, b) => Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(b.x - r.x, b.y - r.y))[0];
+      const threat = holders.sort((a, b) => arenaDist(a.x - r.x, a.y - r.y) - arenaDist(b.x - r.x, b.y - r.y))[0];
       if (threat) {
         let dx = r.x - threat.x;
         let dy = r.y - threat.y;
@@ -178,10 +186,10 @@ export class HotPotatoGame extends BaseGame {
         if (r.x > 0.84) dx -= 0.35;
         if (r.y < 0.18) dy += 0.35;
         if (r.y > 0.82) dy -= 0.35;
-        const len = Math.max(0.01, Math.hypot(dx, dy));
-        r.ix = dx / len;
-        r.iy = dy / len;
-        if (pulse && Math.hypot(r.x - threat.x, r.y - threat.y) < 0.18 && r.lungeCd <= 0) {
+        const dir = arenaDir(dx, dy);
+        r.ix = dir.x;
+        r.iy = dir.y;
+        if (pulse && arenaDist(r.x - threat.x, r.y - threat.y) < 0.18 && r.lungeCd <= 0) {
           this.handleInput(botId, { type: 'action' });
         }
       } else if (pulse) {
@@ -197,6 +205,16 @@ export class HotPotatoGame extends BaseGame {
     }
   }
 
+  /** A phone that drops can never send its stick release: stop its runner instead of running on. */
+  public override updatePlayerConnection(playerId: string, connected: boolean): void {
+    super.updatePlayerConnection(playerId, connected);
+    const r = this.runners[playerId];
+    if (r && !connected) {
+      r.ix = 0;
+      r.iy = 0;
+    }
+  }
+
   protected getPlayerStatText(playerId: string): string {
     const r = this.runners[playerId];
     return `${this.scores[playerId] ?? 0} pts · ${r?.passes ?? 0} Hot Passes`;
@@ -205,6 +223,7 @@ export class HotPotatoGame extends BaseGame {
   protected serializeState(): Record<string, unknown> {
     return {
       wave: this.wave,
+      playerRadius: HOTPOTATO_PLAYER_RADIUS,
       fuse: Number(Math.max(0, this.fuse).toFixed(2)),
       maxFuse: Number(this.maxFuse.toFixed(2)),
       boomFlash: Number(this.boomFlash.toFixed(2)),

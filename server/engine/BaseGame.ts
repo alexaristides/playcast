@@ -33,6 +33,15 @@ export function pickRandom<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+/**
+ * How long the how-to-play screen stays up before a game. Long enough to read the rules on the TV
+ * and the controls on the phone; it ends early once every connected player has tapped Ready, and
+ * the host can always skip it.
+ */
+export const DEFAULT_INTRO_SECONDS = 12;
+/** Once everyone is ready, a short beat before GO so the last person to tap is not caught out. */
+const READY_LEAD_SECONDS = 1.2;
+
 export abstract class BaseGame {
   public readonly id: GameId;
   public readonly definition: GameDefinition;
@@ -43,6 +52,8 @@ export abstract class BaseGame {
   public elapsed = 0;
   public duration: number;
   public introRemaining: number;
+  private readonly introTotal: number;
+  private readonly readyIds = new Set<string>();
   public scores: Record<string, number> = {};
   protected playerStatus: Record<string, string> = {};
   protected hudMessage = '';
@@ -56,7 +67,8 @@ export abstract class BaseGame {
     this.players = players.map((p) => ({ ...p }));
     this.playerMap = new Map(this.players.map((p) => [p.id, p]));
     this.duration = options?.durationOverride ?? this.definition.durationSec;
-    this.introRemaining = options?.introDuration ?? 3.2;
+    this.introRemaining = options?.introDuration ?? DEFAULT_INTRO_SECONDS;
+    this.introTotal = this.introRemaining;
 
     for (const p of this.players) {
       this.scores[p.id] = 0;
@@ -74,6 +86,25 @@ export abstract class BaseGame {
       this.introRemaining = 0;
       this.startPlaying();
     }
+  }
+
+  /** A player tapped "Ready" on the how-to-play screen. Returns true if that changed anything. */
+  public markReady(playerId: string): boolean {
+    if (this.phase !== 'intro' || !this.playerMap.has(playerId) || this.readyIds.has(playerId)) return false;
+    this.readyIds.add(playerId);
+    this.emitSound('pop');
+    return true;
+  }
+
+  /** True once every connected human in this game is ready (bots and dropped phones never hold it up). */
+  private everyoneReady(): boolean {
+    let humans = 0;
+    for (const p of this.players) {
+      if (p.isBot || p.connected === false) continue;
+      humans += 1;
+      if (!this.readyIds.has(p.id)) return false;
+    }
+    return humans > 0;
   }
 
   protected startPlaying(): void {
@@ -95,6 +126,9 @@ export abstract class BaseGame {
     const dt = clamp(rawDt, 0.001, 0.15);
 
     if (this.phase === 'intro') {
+      if (this.introRemaining > READY_LEAD_SECONDS && this.everyoneReady()) {
+        this.introRemaining = READY_LEAD_SECONDS;
+      }
       this.introRemaining -= dt;
       if (this.introRemaining <= 0) {
         this.introRemaining = 0;
@@ -158,6 +192,8 @@ export abstract class BaseGame {
       remaining: Math.max(0, Number((this.duration - this.elapsed).toFixed(2))),
       phase: this.phase,
       introRemaining: Math.max(0, Number(this.introRemaining.toFixed(2))),
+      introTotal: this.introTotal,
+      readyPlayers: this.phase === 'intro' ? [...this.readyIds] : undefined,
       hudMessage: this.hudMessage,
       scores: { ...this.scores },
       playerStatus: { ...this.playerStatus },

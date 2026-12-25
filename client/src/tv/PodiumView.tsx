@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type {
+  BoardStateSnapshot,
   CupStateSnapshot,
   GameResultsPayload,
   ModeResultsPayload,
@@ -17,6 +18,8 @@ interface PodiumViewProps {
   gameResults: GameResultsPayload | null;
   modeResults: ModeResultsPayload | null;
   cup: CupStateSnapshot | null;
+  /** Board snapshot (optional): lets the Continue button say what it really does after the last turn. */
+  board?: BoardStateSnapshot | null;
   onContinue: () => void;
   onReplay: () => void;
   onEndShuffle: () => void;
@@ -29,6 +32,7 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
   gameResults,
   modeResults,
   cup,
+  board,
   onContinue,
   onReplay,
   onEndShuffle,
@@ -96,6 +100,11 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
   }, []);
 
   const isModeFinal = Boolean(modeResults);
+
+  // The cup has already advanced past the game these results are for, so "past the last game" on a
+  // real cup means this WAS the finale, which the server scores at x1.5 (CupMode.applyGameResults).
+  const isCupFinale = mode === 'cup' && !!cup && !cup.isShuffle && cup.currentIndex >= cup.gameIds.length;
+  const cupPointsFor = (pointsAwarded: number) => (isCupFinale ? Math.round(pointsAwarded * 1.5) : pointsAwarded);
   const title = isModeFinal ? modeResults!.title : gameResults?.headline ?? 'Match Results';
   const subtitle = isModeFinal
     ? 'Grand Party Celebration!'
@@ -124,7 +133,7 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
           mode === 'board'
             ? `+${e.coinsAwarded} Board Coins · ${e.statText}`
             : mode === 'cup' || mode === 'shuffle'
-            ? `+${e.pointsAwarded} Cup Pts · ${e.statText}`
+            ? `+${cupPointsFor(e.pointsAwarded)} Cup Pts${isCupFinale ? ' (Finale x1.5)' : ''} · ${e.statText}`
             : e.statText,
       }));
 
@@ -134,7 +143,12 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
   const continueLabel = isModeFinal
     ? 'Back to Party Lobby'
     : mode === 'board'
-    ? 'Return to North Pole Board →'
+    ? // After the last turn's minigame Continue goes to the final board podium, not back to the board.
+      board
+      ? board.subPhase === 'finished'
+        ? 'Reveal Final Board Podium'
+        : 'Return to North Pole Board →'
+      : 'Continue →'
     : mode === 'cup'
     ? cup && cup.currentIndex >= cup.gameIds.length
       ? 'Reveal Final Cup Podium'
@@ -144,28 +158,31 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
     : 'Back to Lobby';
 
   return (
-    <div className="relative z-10 h-full w-full flex flex-col justify-between p-6 md:p-7 gap-5 overflow-y-auto">
+    <div
+      data-testid="tv-podium"
+      className="relative z-10 h-full w-full flex flex-col justify-between p-3 sm:p-6 md:p-7 gap-3 sm:gap-5 overflow-y-auto overscroll-contain"
+    >
       <canvas ref={confettiRef} className="fixed inset-0 pointer-events-none z-0" />
 
       {/* Header */}
-      <div className="relative z-10 text-center animate-pop-in">
+      <div className="relative z-10 text-center animate-pop-in shrink-0">
         <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full btn-3d-gold !transform-none font-display font-bold text-sm uppercase tracking-wider mb-2.5 shadow-xl">
           <TrophyCrestSvg size={22} />
           <span>{subtitle}</span>
         </div>
-        <h1 className="font-arcade text-4xl md:text-5xl tracking-wide game-stroke-lg">{title}</h1>
+        <h1 className="font-arcade text-2xl sm:text-4xl wide:tall:text-5xl tracking-wide game-stroke-lg">{title}</h1>
       </div>
 
       {/* Animated Top-3 Metallic Podium + Full Roster */}
-      <div className="relative z-10 grid grid-cols-12 gap-6 items-center flex-1 min-h-0">
-        <div className="col-span-12 lg:col-span-6 relative flex items-end justify-center gap-4 pt-8 pb-2">
+      <div className="relative z-10 grid grid-cols-12 gap-4 sm:gap-6 items-center flex-1 shrink-0">
+        <div className="col-span-12 lg:col-span-6 relative flex items-end justify-center gap-2 sm:gap-4 pt-4 sm:pt-8 pb-2">
           <div className="absolute inset-x-10 top-0 bottom-0 bg-gradient-to-b from-amber-300/28 via-amber-400/12 to-transparent rounded-full blur-2xl pointer-events-none" />
 
           {podiumOrder.map((p) => {
             const isFirst = p.rank === 1;
             const isSecond = p.rank === 2;
             return (
-              <div key={p.playerId} className="relative z-10 flex flex-col items-center w-36 md:w-44 animate-pop-in">
+              <div key={p.playerId} className="relative z-10 flex flex-col items-center w-[31%] max-w-[9rem] md:max-w-[11rem] min-w-0 animate-pop-in">
                 <div
                   className={`rounded-full p-1 ${
                     isFirst ? 'ring-4 ring-amber-300 shadow-[0_0_34px_rgba(251,191,36,0.75)]' : ''
@@ -173,7 +190,7 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
                 >
                   <PlayerAvatar avatarId={p.avatarId} hatId={p.hatId} color={p.color} size={isFirst ? 96 : 76} bounce={isFirst} />
                 </div>
-                <div className="font-display font-bold text-xl mt-2.5 truncate max-w-full game-stroke-sm">
+                <div className="font-display font-bold text-base sm:text-xl mt-2.5 truncate max-w-full game-stroke-sm">
                   {p.name}
                 </div>
                 <div
@@ -184,9 +201,14 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
                   {p.main}
                 </div>
                 <div
-                  className="w-full rounded-t-[1.75rem] flex flex-col items-center justify-start pt-4 shadow-2xl border-t-4 border-x-2 border-white/50 relative overflow-hidden"
+                  className={`w-full rounded-t-[1.75rem] flex flex-col items-center justify-start pt-3 sm:pt-4 pb-2 shadow-2xl border-t-4 border-x-2 border-white/50 relative overflow-hidden ${
+                    isFirst
+                      ? 'min-h-[128px] console:min-h-[150px] wide:tall:min-h-[215px]'
+                      : isSecond
+                      ? 'min-h-[100px] console:min-h-[114px] wide:tall:min-h-[160px]'
+                      : 'min-h-[84px] console:min-h-[92px] wide:tall:min-h-[128px]'
+                  }`}
                   style={{
-                    minHeight: isFirst ? 215 : isSecond ? 160 : 128,
                     background: isFirst
                       ? 'linear-gradient(180deg, #FEF08A 0%, #F59E0B 38%, #92400E 100%)'
                       : isSecond
@@ -205,8 +227,8 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
         </div>
 
         {/* Full 2-8 Leaderboard + Bonus Awards */}
-        <div className="col-span-12 lg:col-span-6 flex flex-col gap-4 min-h-0">
-          <div className={`rounded-[2rem] p-5 flex flex-col gap-2 overflow-y-auto max-h-[420px] ${glass}`}>
+        <div className="col-span-12 lg:col-span-6 flex flex-col gap-3 sm:gap-4">
+          <div className={`rounded-[2rem] p-4 sm:p-5 flex flex-col gap-2 lg:overflow-y-auto lg:max-h-[420px] ${glass}`}>
             <div className="flex items-center justify-between mb-1">
               <h2 className="font-display font-bold text-xl">Full Standings</h2>
               <span className="text-xs font-black uppercase tracking-wider opacity-70">{rows.length} Players</span>
@@ -240,7 +262,7 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
           </div>
 
           {modeResults && modeResults.awards.length > 0 && (
-            <div className={`rounded-[2rem] p-5 ${glass}`}>
+            <div className={`rounded-[2rem] p-4 sm:p-5 ${glass}`}>
               <h3 className="font-display font-bold text-lg mb-3 text-amber-300 flex items-center gap-2">
                 <Sparkles className="w-5 h-5" />
                 <span>Special Holiday Awards</span>
@@ -270,19 +292,24 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
         </div>
       </div>
 
-      {/* Bottom Action Bar */}
-      <div className="relative z-10 flex flex-wrap items-center justify-center gap-4 pb-1">
+      {/* Bottom Action Bar: pinned, so the way on to the next game is always one tap away */}
+      <div
+        data-testid="podium-actions"
+        className="sticky bottom-0 z-20 shrink-0 -mx-1 px-2 pt-6 pb-1 flex flex-wrap items-center justify-center gap-2 sm:gap-4 bg-gradient-to-t from-slate-950/85 via-slate-950/55 to-transparent rounded-b-2xl"
+      >
         <button
+          data-testid="podium-continue-btn"
           onClick={onContinue}
-          className="tactile-btn btn-3d-primary px-9 py-4 rounded-2xl text-white font-display font-bold text-xl"
+          className="tactile-btn btn-3d-primary px-6 sm:px-9 py-3 sm:py-4 rounded-2xl text-white font-display font-bold text-lg sm:text-xl"
         >
           {continueLabel}
         </button>
 
         {!isModeFinal && mode === 'quickplay' && (
           <button
+            data-testid="podium-replay-btn"
             onClick={onReplay}
-            className="tactile-btn btn-3d-sky px-6 py-4 rounded-2xl font-display font-bold text-lg flex items-center gap-2"
+            className="tactile-btn btn-3d-sky px-5 sm:px-6 py-3 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center gap-2"
           >
             <RotateCcw className="w-5 h-5" />
             <span>Play Again</span>
@@ -291,8 +318,9 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
 
         {!isModeFinal && mode === 'shuffle' && (
           <button
+            data-testid="podium-end-btn"
             onClick={onEndShuffle}
-            className="tactile-btn btn-3d-gold px-6 py-4 rounded-2xl font-display font-bold text-lg flex items-center gap-2"
+            className="tactile-btn btn-3d-gold px-5 sm:px-6 py-3 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center gap-2"
           >
             <TrophyCrestSvg size={22} />
             <span>End &amp; Crown Champion</span>
@@ -301,6 +329,7 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
 
         {!isModeFinal && mode !== 'quickplay' && (
           <button
+            data-testid="podium-lobby-btn"
             onClick={onLobby}
             className="tactile-btn px-6 py-4 rounded-2xl bg-white/15 hover:bg-white/25 font-extrabold text-base border-2 border-white/25 flex items-center gap-2"
           >

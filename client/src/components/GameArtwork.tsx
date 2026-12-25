@@ -253,6 +253,35 @@ export const GameEmblem: React.FC<{ gameId: GameId; size?: number; className?: s
           <circle cx="45" cy="36" r="2.2" fill="#38BDF8" />
         </svg>
       );
+
+    case 'kart':
+      return (
+        <svg viewBox="0 0 64 64" style={s} className={className}>
+          <defs>
+            <linearGradient id="kAurora" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stopColor="#34F5A0" />
+              <stop offset="50%" stopColor="#22D3EE" />
+              <stop offset="100%" stopColor="#A78BFA" />
+            </linearGradient>
+          </defs>
+          {/* Ribbon of northern lights */}
+          <path d="M4 50 C18 54 30 44 38 34 C46 24 52 16 60 14" fill="none" stroke="url(#kAurora)" strokeWidth="14" strokeLinecap="round" />
+          <path d="M4 50 C18 54 30 44 38 34 C46 24 52 16 60 14" fill="none" stroke="#ECFEFF" strokeWidth="1.6" strokeDasharray="4 5" opacity="0.85" />
+          {/* Kart seen from above, driving up the ribbon */}
+          <g transform="translate(30 42) rotate(-40)">
+            <rect x="-11" y="-9.5" width="6" height="4.5" rx="1.5" fill="#0F172A" />
+            <rect x="-11" y="5" width="6" height="4.5" rx="1.5" fill="#0F172A" />
+            <rect x="4" y="-9" width="5.5" height="4" rx="1.4" fill="#0F172A" />
+            <rect x="4" y="5" width="5.5" height="4" rx="1.4" fill="#0F172A" />
+            <path d="M-11 -6 H3 Q13 -5 13 0 Q13 5 3 6 H-11 Z" fill="#EF4444" stroke="#FFFFFF" strokeWidth="1.6" strokeLinejoin="round" />
+            <circle cx="-2" cy="0" r="4" fill="#FFE0BD" stroke="#0F172A" strokeWidth="1.2" />
+          </g>
+          {/* Star shard and a couple of stars */}
+          <polygon points="51,32 53,37 58,39 53,41 51,46 49,41 44,39 49,37" fill="#FDE047" stroke="#F59E0B" strokeWidth="1" strokeLinejoin="round" />
+          <circle cx="13" cy="15" r="1.5" fill="#FFFFFF" />
+          <circle cx="25" cy="8" r="1.1" fill="#FFFFFF" opacity="0.8" />
+        </svg>
+      );
   }
 };
 

@@ -1,5 +1,17 @@
 import type { PlayerInputPacket } from '../../../shared/types.js';
 import { BaseGame, clamp, randRange, safeNumber } from '../BaseGame.js';
+import { arenaDir, arenaDist, arenaStepX, arenaStepY } from './arenaGeometry.js';
+
+/**
+ * Sizes and speeds are in ARENA UNITS (see arenaGeometry.ts): isotropic on the TV, and the
+ * renderer draws tokens / loot at exactly these radii, so "touching" on screen means touching here.
+ */
+export const COINRUSH_PLAYER_RADIUS = 0.028;
+export const COINRUSH_ITEM_RADIUS = 0.018;
+const PICKUP_DIST = COINRUSH_PLAYER_RADIUS + COINRUSH_ITEM_RADIUS;
+const BUMP_DIST = COINRUSH_PLAYER_RADIUS * 2;
+const RUN_SPEED = 0.35;
+const BOOST_SPEED = 0.6;
 
 interface Runner {
   playerId: string;
@@ -99,9 +111,9 @@ export class CoinRushGame extends BaseGame {
         continue;
       }
 
-      const speed = r.boostTimer > 0 ? 0.54 : 0.31;
-      r.x = clamp(r.x + r.ix * speed * dt, 0.06, 0.94);
-      r.y = clamp(r.y + r.iy * speed * dt, 0.08, 0.92);
+      const speed = r.boostTimer > 0 ? BOOST_SPEED : RUN_SPEED;
+      r.x = clamp(r.x + arenaStepX(r.ix * speed, dt), 0.06, 0.94);
+      r.y = clamp(r.y + arenaStepY(r.iy * speed, dt), 0.08, 0.92);
     }
 
     // Boost bump steals a coin
@@ -109,8 +121,8 @@ export class CoinRushGame extends BaseGame {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i];
         const b = list[j];
-        const dist = Math.hypot(a.x - b.x, a.y - b.y);
-        if (dist < 0.065) {
+        const dist = arenaDist(a.x - b.x, a.y - b.y);
+        if (dist < BUMP_DIST) {
           if (a.boostTimer > 0 && b.boostTimer <= 0 && (this.scores[b.playerId] ?? 0) >= 10) {
             this.addScore(b.playerId, -10);
             this.addScore(a.playerId, 10);
@@ -135,7 +147,7 @@ export class CoinRushGame extends BaseGame {
         continue;
       }
       for (const r of list) {
-        if (Math.hypot(r.x - it.x, r.y - it.y) < 0.055) {
+        if (arenaDist(r.x - it.x, r.y - it.y) < PICKUP_DIST) {
           if (it.kind === 'ice') {
             r.frozenTimer = 1.1;
             this.playerStatus[r.playerId] = 'CHILLED! ❄️';
@@ -161,7 +173,7 @@ export class CoinRushGame extends BaseGame {
     let bestScore = -999;
     for (const it of this.items) {
       if (it.kind === 'ice') continue;
-      const d = Math.hypot(it.x - r.x, it.y - r.y);
+      const d = arenaDist(it.x - r.x, it.y - r.y);
       const weight = it.kind === 'chest' ? 3 : it.kind === 'ruby' ? 2 : 1;
       const sc = weight - d * 3;
       if (sc > bestScore) {
@@ -170,14 +182,22 @@ export class CoinRushGame extends BaseGame {
       }
     }
     if (best) {
-      const dx = best.x - r.x;
-      const dy = best.y - r.y;
-      const len = Math.max(0.01, Math.hypot(dx, dy));
-      r.ix = dx / len;
-      r.iy = dy / len;
+      const dir = arenaDir(best.x - r.x, best.y - r.y);
+      r.ix = dir.x;
+      r.iy = dir.y;
       if (pulse && best.kind !== 'coin' && r.boostCd <= 0 && Math.random() < 0.5) {
         this.handleInput(botId, { type: 'action' });
       }
+    }
+  }
+
+  /** A phone that drops can never send its stick release: stop its runner instead of running on. */
+  public override updatePlayerConnection(playerId: string, connected: boolean): void {
+    super.updatePlayerConnection(playerId, connected);
+    const r = this.runners[playerId];
+    if (r && !connected) {
+      r.ix = 0;
+      r.iy = 0;
     }
   }
 
@@ -189,6 +209,8 @@ export class CoinRushGame extends BaseGame {
   protected serializeState(): Record<string, unknown> {
     return {
       fever: this.elapsed > this.duration * 0.6,
+      playerRadius: COINRUSH_PLAYER_RADIUS,
+      itemRadius: COINRUSH_ITEM_RADIUS,
       items: this.items.map((it) => ({
         id: it.id,
         x: Number(it.x.toFixed(3)),

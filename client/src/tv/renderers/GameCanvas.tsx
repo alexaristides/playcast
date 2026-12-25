@@ -6,6 +6,7 @@ import { renderArchery, renderBowling, renderGolf, renderHomeRun, renderTennis }
 import { renderBumper, renderCoinRush, renderFloorLava, renderHotPotato, renderTugOfWar } from './partyRenderers';
 import { renderFishing, renderMemory, renderReflex, renderRhythm, renderTrivia } from './skillRenderers';
 import { renderChimney, renderCookie, renderGiftStack, renderSleigh, renderSnowball } from './holidayRenderers';
+import { renderKart } from './kartRenderer';
 
 interface GameCanvasProps {
   snapshot: GameSnapshot;
@@ -63,6 +64,7 @@ const RENDERERS: Record<GameSnapshot['gameId'], RendererFn> = {
   giftstack: renderGiftStack,
   chimney: renderChimney,
   cookie: renderCookie,
+  kart: renderKart,
 };
 
 const PALETTE_SPARK = ['#FDE047', '#F97316', '#38BDF8', '#F43F5E', '#34D399', '#FFFFFF'];

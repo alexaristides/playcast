@@ -13,34 +13,83 @@ export type SwingGestureKind =
   | 'tug_pull'
   | 'dice_shake';
 
+/**
+ * One motion reading in the phone's own axes (X = right edge, Y = top edge, Z = out of the screen),
+ * exactly as the browser reported it. Build it with `motionSampleFromEvent` so the browser's field
+ * names are translated in one place.
+ */
 export interface MotionSample {
   timestampMs: number;
   /** Hardware delta interval in ms if provided */
   intervalMs?: number;
-  /** Linear acceleration (gravity removed) in m/s^2 if provided by hardware */
+  /** Acceleration with gravity removed, m/s^2 (null on phones without a gyroscope) */
   ax?: number | null;
   ay?: number | null;
   az?: number | null;
-  /** Raw acceleration including gravity in m/s^2 (always present on mobile) */
+  /** Acceleration including gravity, m/s^2 */
   agx?: number | null;
   agy?: number | null;
   agz?: number | null;
-  /** Gyroscope angular velocity in deg/s */
-  rotAlpha?: number | null; // yaw / Z twist
-  rotBeta?: number | null;  // pitch / X forward-back whip
-  rotGamma?: number | null; // roll / Y wrist twist
+  /** Angular velocity about the device X / Y / Z axes, deg/s */
+  rotX?: number | null;
+  rotY?: number | null;
+  rotZ?: number | null;
+}
+
+/** The parts of a browser DeviceMotionEvent this engine reads. */
+export interface DeviceMotionLike {
+  acceleration?: { x: number | null; y: number | null; z: number | null } | null;
+  accelerationIncludingGravity?: { x: number | null; y: number | null; z: number | null } | null;
+  rotationRate?: { alpha: number | null; beta: number | null; gamma: number | null } | null;
+  interval?: number;
+}
+
+/**
+ * Translate a browser DeviceMotionEvent into a MotionSample.
+ *
+ * `rotationRate.alpha / beta / gamma` are the rates about the device X / Y / Z axes. That is NOT the
+ * same lettering as the deviceorientation angles (where alpha is about Z): Chrome, Firefox and Safari
+ * all shipped rotationRate this way and the W3C spec was changed to match them.
+ */
+export function motionSampleFromEvent(ev: DeviceMotionLike, timestampMs: number): MotionSample {
+  const acc = ev.acceleration;
+  const ag = ev.accelerationIncludingGravity;
+  const rot = ev.rotationRate;
+  return {
+    timestampMs,
+    intervalMs: typeof ev.interval === 'number' && ev.interval > 0 ? ev.interval : undefined,
+    ax: acc?.x,
+    ay: acc?.y,
+    az: acc?.z,
+    agx: ag?.x,
+    agy: ag?.y,
+    agz: ag?.z,
+    rotX: rot?.alpha,
+    rotY: rot?.beta,
+    rotZ: rot?.gamma,
+  };
+}
+
+/** True when the sample carries at least one real sensor number (desktop browsers fire all-null events). */
+export function motionSampleHasData(s: MotionSample): boolean {
+  return (
+    isNum(s.ax) || isNum(s.ay) || isNum(s.az) ||
+    isNum(s.agx) || isNum(s.agy) || isNum(s.agz) ||
+    isNum(s.rotX) || isNum(s.rotY) || isNum(s.rotZ)
+  );
 }
 
 export interface OrientationSample {
-  alpha: number | null; // 0..360 compass yaw
-  beta: number | null;  // -180..180 pitch
-  gamma: number | null; // -90..90 roll
-  screenAngle?: number; // 0, 90, -90, 180
+  alpha: number | null; // 0..360 heading (unused: it is unstable when the phone is upright)
+  beta: number | null;  // -180..180 front-back tilt
+  gamma: number | null; // -90..90 left-right tilt
+  screenAngle?: number; // 0, 90, -90/270, 180
+  timestampMs?: number;
 }
 
 export interface SwingResult {
   kind: SwingGestureKind;
-  /** Normalized 0.35..1.0 power */
+  /** Normalized 0.38..1.0 power */
   power: number;
   /** Normalized -1..+1 horizontal aim / release angle (-1 left, +1 right) */
   direction: number;
@@ -61,12 +110,23 @@ export interface CalibratedTilt {
   steerX: number;
   /** Smoothed pitch / vertical aim (-1..1) with deadzone + precision curve */
   aimY: number;
-  /** Raw calibrated roll degrees relative to zero */
+  /** Roll in degrees relative to the zero pose (right side lower = positive) */
   rawRollDeg: number;
-  /** Raw calibrated pitch degrees relative to zero */
+  /** Pitch in degrees relative to the zero pose (top edge higher = positive) */
   rawPitchDeg: number;
-  /** Quaternion-integrated relative yaw degrees (-90..+90) for true racket aim */
+  /** Recent turn about the vertical axis in degrees (right = positive); eases back to 0 */
   yawDeg: number;
+}
+
+/**
+ * How the phone is being held right now, in the player's own room: enough for the TV to draw the phone
+ * as a bat, racket, club or rod that copies the hand. Both are unit vectors as [right, up, toward the TV].
+ */
+export interface LivePose {
+  /** Where the top end of the phone points. */
+  axis: [number, number, number];
+  /** Where the screen faces. */
+  face: [number, number, number];
 }
 
 export type SwingProfile = 'bowling' | 'tennis' | 'golf' | 'bat' | 'fishing' | 'reflex' | 'tug' | 'dice' | 'generic';
@@ -82,13 +142,17 @@ interface ProfileTuning {
 
 const PROFILE_TUNING: Record<SwingProfile, ProfileTuning> = {
   // Bowling & Golf: crisp deliberate forward swings when holding grip; also supports Wii B-Trigger release!
+  // cooldownMs: one physical swing must give exactly one swing. The stop and follow-through of a
+  // real swing produce a second burst 200-400 ms later; the servers treat extra swings as flailing
+  // (tennis) or an off-beat slip (tug), so those games wait a little longer before listening again.
   bowling: { accelThreshold: 8.5, gyroThreshold: 175, captureWindowMs: 110, cooldownMs: 560, powerMaxAccel: 26, powerMaxGyro: 480 },
-  tennis: { accelThreshold: 6.4, gyroThreshold: 135, captureWindowMs: 58, cooldownMs: 300, powerMaxAccel: 24, powerMaxGyro: 480 },
+  // Tennis: high enough that turning the phone to aim is not read as a swing
+  tennis: { accelThreshold: 7.2, gyroThreshold: 180, captureWindowMs: 58, cooldownMs: 450, powerMaxAccel: 24, powerMaxGyro: 480 },
   golf: { accelThreshold: 6.8, gyroThreshold: 135, captureWindowMs: 115, cooldownMs: 560, powerMaxAccel: 24, powerMaxGyro: 430 },
-  bat: { accelThreshold: 7.4, gyroThreshold: 155, captureWindowMs: 38, cooldownMs: 340, powerMaxAccel: 25, powerMaxGyro: 480 },
+  bat: { accelThreshold: 7.4, gyroThreshold: 155, captureWindowMs: 38, cooldownMs: 450, powerMaxAccel: 25, powerMaxGyro: 480 },
   fishing: { accelThreshold: 6.8, gyroThreshold: 135, captureWindowMs: 65, cooldownMs: 300, powerMaxAccel: 22, powerMaxGyro: 400 },
   reflex: { accelThreshold: 6.2, gyroThreshold: 130, captureWindowMs: 22, cooldownMs: 400, powerMaxAccel: 20, powerMaxGyro: 380 },
-  tug: { accelThreshold: 6.8, gyroThreshold: 125, captureWindowMs: 60, cooldownMs: 210, powerMaxAccel: 22, powerMaxGyro: 380 },
+  tug: { accelThreshold: 6.8, gyroThreshold: 125, captureWindowMs: 60, cooldownMs: 420, powerMaxAccel: 22, powerMaxGyro: 380 },
   dice: { accelThreshold: 7.8, gyroThreshold: 145, captureWindowMs: 85, cooldownMs: 520, powerMaxAccel: 24, powerMaxGyro: 420 },
   generic: { accelThreshold: 7.2, gyroThreshold: 145, captureWindowMs: 80, cooldownMs: 360, powerMaxAccel: 25, powerMaxGyro: 440 },
 };
@@ -99,20 +163,44 @@ const SENSITIVITY_MULT: Record<MotionSensitivity, number> = {
   pro: 1.24,
 };
 
-interface BufferedFrame {
+/** How the phone is being held, as a quarter turn of the screen: 0 = portrait, 90 = turned left, -90 = turned right. */
+type HoldAngle = 0 | 90 | -90 | 180;
+
+type Vec3 = readonly [number, number, number];
+
+/** One processed motion frame in "player" terms, independent of how the phone is held. */
+interface SwingFrame {
   t: number;
-  lx: number;
-  ly: number;
-  lz: number;
   linMag: number;
-  rAlpha: number;
-  rBeta: number;
-  rGamma: number;
   gyroMag: number;
+  /** Sideways acceleration across the phone as held, +right, m/s^2 (side-arm swings) */
+  lat: number;
+  /** Acceleration out of the plane of an arm swing, +right, m/s^2 (under-arm swings, any grip) */
+  swingLat: number;
+  /** How fast the phone's pointing direction is changing, deg/s (always positive) */
+  sweep: number;
+  /** Vertical acceleration, +up, m/s^2 */
+  vert: number;
+  /** Turn rate about the vertical axis, +right (clockwise from above), deg/s */
+  yaw: number;
+  /** Rate at which the phone's top end is rising, deg/s */
+  lift: number;
+  /** Wrist twist about the phone's long axis, +clockwise, deg/s */
+  twist: number;
 }
+
+const LONG_AXIS: Vec3 = [0, 1, 0];
+const SIDE_AXIS: Vec3 = [1, 0, 0];
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
+const STANDARD_GRAVITY = 9.81;
+/** Biggest starting tilt the automatic zero will accept as "straight ahead" (a manual Zero accepts anything). */
+const AUTO_ZERO_MAX_ROLL_DEG = 25;
+/** Time constant of the tilt smoothing filter (same as the old 0.36-per-frame filter at 60 Hz). */
+const TILT_SMOOTHING_MS = 37;
+/** How quickly the engine follows a change in how upright the phone is being held. */
+const UPRIGHTNESS_SMOOTHING_MS = 600;
 
 function clamp(v: number, min: number, max: number): number {
   if (!Number.isFinite(v)) return 0;
@@ -123,39 +211,126 @@ function isNum(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-/** Shortest signed angle delta between compass degrees (-180..+180) */
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Wrap an angle difference into -180..+180 */
 function wrapAngleDeg(deg: number): number {
-  let a = ((deg + 180) % 360 + 360) % 360 - 180;
-  if (a < -180) a += 360;
-  return a;
+  return ((((deg + 180) % 360) + 360) % 360) - 180;
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function normalize(v: Vec3): Vec3 | null {
+  const m = Math.hypot(v[0], v[1], v[2]);
+  if (!(m > 1e-6)) return null;
+  return [v[0] / m, v[1] / m, v[2] / m];
+}
+
+/** The part of `v` that lies level with the ground (at right angles to `up`), as a unit vector. */
+function levelPart(v: Vec3, up: Vec3, minLen = 1e-6): Vec3 | null {
+  const k = dot(v, up);
+  const flat: Vec3 = [v[0] - k * up[0], v[1] - k * up[1], v[2] - k * up[2]];
+  const m = Math.hypot(flat[0], flat[1], flat[2]);
+  if (!(m > minLen)) return null;
+  return [flat[0] / m, flat[1] / m, flat[2] / m];
+}
+
+/** Rotate `v` by `angleRad` about the unit axis `k` (Rodrigues' formula). */
+function rotateAbout(v: Vec3, k: Vec3, angleRad: number): Vec3 {
+  const c = Math.cos(angleRad);
+  const sn = Math.sin(angleRad);
+  const kxv = cross(k, v);
+  const kv = dot(k, v) * (1 - c);
+  return [v[0] * c + kxv[0] * sn + k[0] * kv, v[1] * c + kxv[1] * sn + k[1] * kv, v[2] * c + kxv[2] * sn + k[2] * kv];
 }
 
 /**
- * Nintendo Wii MotionPlus-Grade 6-DOF Madgwick AHRS Quaternion Sensor Fusion Engine:
- * - Cross-platform iOS WebKit (Safari/Chrome on iOS) & Android Blink sign normalization
- * - Gimbal-lock-free 6-DOF Madgwick Quaternion orientation integrator (fuses gyro + gravity)
- * - 350ms 60Hz sliding ring buffer for authentic Wii B-Trigger Hold-Swing-Release (Bowling & Golf)
- * - Accurate Tennis Forehand/Backhand/Lob + Directional Placement + Topspin/Backspin wrist detection
+ * Which way is "toward the TV" for a player looking at their phone, in the phone's own frame.
+ * Lying in the hand like a remote (at any roll), the top end points at the TV. Stood up in front of
+ * the face, or hanging down like a golf grip, the top end says nothing about direction, and the back
+ * of the phone points at the TV instead. In between the two agree, so the hand-over is seamless.
+ */
+function forwardFromGrip(up: Vec3): Vec3 {
+  const upright = up[1] >= 0 ? smoothstep(0.75, 0.95, up[1]) : smoothstep(0.55, 0.85, -up[1]);
+  return (
+    levelPart([0, 1 - upright, -upright], up, 0.1) ??
+    levelPart([0, 1, 0], up, 0.2) ??
+    levelPart([0, 0, -1], up, 0.2) ??
+    levelPart([1, 0, 0], up) ?? [0, 1, 0]
+  );
+}
+
+const DEG_TO_RAD = Math.PI / 180;
+
+function normalizeScreenAngle(angle: number | undefined): HoldAngle {
+  const a = wrapAngleDeg(angle ?? 0);
+  if (a > 45 && a <= 135) return 90;
+  if (a < -45 && a >= -135) return -90;
+  if (a > 135 || a < -135) return 180;
+  return 0;
+}
+
+/** Device-frame unit vectors for the player's "forward" (top of the picture) and "right", per hold. */
+function holdAxes(hold: HoldAngle): { fwd: Vec3; right: Vec3 } {
+  switch (hold) {
+    case 90:
+      return { fwd: [1, 0, 0], right: [0, -1, 0] };
+    case -90:
+      return { fwd: [-1, 0, 0], right: [0, 1, 0] };
+    case 180:
+      return { fwd: [0, -1, 0], right: [-1, 0, 0] };
+    default:
+      return { fwd: [0, 1, 0], right: [1, 0, 0] };
+  }
+}
+
+/**
+ * Motion engine for phone-as-Wii-remote controls.
+ *
+ * Everything is worked out relative to gravity, not to the phone's own axes, so it behaves the same
+ * whether the phone is held flat like a remote, upright like a racket or steering wheel, sideways, or
+ * overhead on a sofa:
+ * - Tilt (steering / aiming) comes from where "up" points in the phone's frame, with no Euler-angle
+ *   flips near vertical.
+ * - Swing direction comes from the turn rate about the true vertical axis.
+ * - iOS and Android report acceleration with opposite signs; the sign is measured against the
+ *   orientation sensor at runtime instead of being guessed from the browser name.
+ * - A short ring buffer supports the Wii "hold B, swing, let go" release for Bowling and Golf.
  */
 export class MotionFusionEngine {
   private sensitivity: MotionSensitivity = 'standard';
   private platform: MotionPlatform = 'desktop';
 
-  // 6-DOF Madgwick AHRS unit quaternion (device frame -> earth frame)
-  private q0 = 1;
-  private q1 = 0;
-  private q2 = 0;
-  private q3 = 0;
-  private lastSampleMs = 0;
+  // +1 when the browser reports acceleration the W3C way (Android), -1 when inverted (iOS).
+  private accelSign: 1 | -1 = 1;
+  private signEvidence = 0;
 
-  // Gravity low-pass estimator (m/s^2)
+  // Where "up" points in the phone's frame (unit vector).
+  private up: Vec3 = [0, 0, 1];
+  private orientUp: Vec3 | null = null;
+  private lastOrientMs = -1;
+  // The "up" reading last used for tilt (orientation sensor, or gravity when that sensor is missing).
+  private tiltUp: Vec3 | null = null;
+
+  // Gravity estimate (m/s^2, pointing up) used when the browser gives no gravity-free reading.
   private gravInit = false;
   private gx = 0;
   private gy = 0;
-  private gz = 9.81;
+  private gz = STANDARD_GRAVITY;
 
-  // 350ms high-frequency ring buffer for B-trigger hold-and-release swings!
-  private ringBuffer: BufferedFrame[] = [];
+  private lastSampleMs = 0;
+
+  // Recent frames for B-trigger hold-and-release swings.
+  private ringBuffer: SwingFrame[] = [];
   private holdStartMs: number | null = null;
 
   // Swing peak-capture state
@@ -164,35 +339,47 @@ export class MotionFusionEngine {
   private lastFireMs = -10000;
   private peakAccel = 0;
   private peakGyro = 0;
-  private sumLinX = 0;
-  private sumLinY = 0;
-  private sumLinZ = 0;
-  private sumRotAlpha = 0;
-  private sumRotBeta = 0;
-  private sumRotGamma = 0;
+  private sumLat = 0;
+  private sumSwingLat = 0;
+  private sumVert = 0;
+  private sumYaw = 0;
+  private sumLift = 0;
+  private sumTwist = 0;
   private captureSamples = 0;
 
-  // Calibrated orientation state (with compass yaw + quaternion yaw fusion)
-  private hasCalibration = false;
+  // Tilt calibration
+  private hasOrientation = false;
+  private pendingZero = true;
+  private pendingZeroSoft = true;
+  private hold: HoldAngle = 0;
+  private lastScreenAngle: HoldAngle = 0;
   private zeroRoll = 0;
   private zeroPitch = 45;
-  private zeroYaw = 0;
-  private lastRawRoll = 0;
-  private lastRawPitch = 45;
-  private lastRawYaw = 0;
+  private lastRoll = 0;
+  private lastPitch = 45;
+  private lastTiltMs = -1;
+  // 0 = phone lying flat, 1 = stood upright (see tiltFromUp).
+  private uprightness = 0.5;
   private integratedYawDeg = 0;
   private smoothSteerX = 0;
   private smoothAimY = 0;
+
+  // "Toward the TV": a direction fixed in the room, tracked in the phone's own frame by turning it
+  // against the gyroscope and keeping it level with gravity. Null until the next reading sets it.
+  private headingRef: Vec3 | null = null;
+  private poseReady = false;
 
   // Live telemetry intensity (0..1)
   public liveIntensity = 0;
 
   constructor(platform: MotionPlatform = 'desktop') {
-    this.platform = platform;
+    this.setPlatform(platform);
   }
 
   public setPlatform(p: MotionPlatform): void {
     this.platform = p;
+    // Starting guess only; replaced as soon as the sensors agree on the real sign.
+    if (this.signEvidence === 0) this.accelSign = p === 'ios' ? -1 : 1;
   }
 
   public setSensitivity(s: MotionSensitivity): void {
@@ -203,24 +390,46 @@ export class MotionFusionEngine {
     return this.sensitivity;
   }
 
-  /** Capture current comfortable resting posture as neutral zero */
-  public recenter(): void {
-    this.zeroRoll = this.lastRawRoll;
-    this.zeroPitch = this.lastRawPitch;
-    this.zeroYaw = this.lastRawYaw;
+  /** Which way is up in the phone's frame right now (unit vector), for diagnostics and tests. */
+  public getUpVector(): [number, number, number] {
+    return [this.up[0], this.up[1], this.up[2]];
+  }
+
+  /** +1 if acceleration arrives the standard (Android) way round, -1 if inverted (iOS). */
+  public getAccelSign(): 1 | -1 {
+    return this.accelSign;
+  }
+
+  /**
+   * Take the current pose as "straight ahead".
+   * `soft` is for automatic zeroing at the start of a game: it will not accept a wildly tilted phone
+   * as centre. If no reading has arrived yet, the first one that does becomes the zero.
+   */
+  public recenter(options?: { soft?: boolean }): void {
+    const soft = Boolean(options?.soft);
+    // A manual Zero also makes "the way I am facing now" the direction of the TV. The automatic one
+    // leaves it alone: by then the player may already be standing side-on in a batting stance.
+    if (!soft) this.headingRef = null;
     this.integratedYawDeg = 0;
-    this.hasCalibration = true;
     this.smoothSteerX = 0;
     this.smoothAimY = 0;
+    if (this.hasOrientation && this.tiltUp) {
+      this.applyZero(this.tiltUp, soft);
+    } else {
+      this.pendingZero = true;
+      this.pendingZeroSoft = soft;
+    }
   }
 
   public reset(): void {
-    this.q0 = 1;
-    this.q1 = 0;
-    this.q2 = 0;
-    this.q3 = 0;
-    this.lastSampleMs = 0;
+    this.signEvidence = 0;
+    this.accelSign = this.platform === 'ios' ? -1 : 1;
+    this.up = [0, 0, 1];
+    this.orientUp = null;
+    this.lastOrientMs = -1;
+    this.tiltUp = null;
     this.gravInit = false;
+    this.lastSampleMs = 0;
     this.ringBuffer = [];
     this.holdStartMs = null;
     this.capturing = false;
@@ -228,10 +437,53 @@ export class MotionFusionEngine {
     this.peakGyro = 0;
     this.captureSamples = 0;
     this.liveIntensity = 0;
-    this.hasCalibration = false;
+    this.hasOrientation = false;
+    this.pendingZero = true;
+    this.pendingZeroSoft = true;
+    this.hold = 0;
+    this.uprightness = 0.5;
+    this.lastTiltMs = -1;
     this.integratedYawDeg = 0;
     this.smoothSteerX = 0;
     this.smoothAimY = 0;
+    this.headingRef = null;
+    this.poseReady = false;
+  }
+
+  /**
+   * Take the way the player is facing now as the direction of the TV, for the live picture of the
+   * phone on the big screen. Call it at moments the player is looking at the phone (a button tap).
+   */
+  public zeroHeading(): void {
+    this.headingRef = null;
+  }
+
+  /**
+   * The phone's live pose in the player's room, or null before any sensor reading.
+   * Tilt is exact (gravity); the heading drifts only as slowly as the gyroscope does.
+   */
+  public getPose(): LivePose | null {
+    if (!this.poseReady || !this.headingRef) return null;
+    const u = this.up;
+    const f = this.headingRef;
+    const r = cross(f, u); // the player's right
+    return { axis: [r[1], u[1], f[1]], face: [r[2], u[2], f[2]] };
+  }
+
+  private trackHeading(up: Vec3, omegaDegPerSec: Vec3, dtSec: number): void {
+    let h = this.headingRef;
+    if (!h) {
+      this.headingRef = forwardFromGrip(up);
+      return;
+    }
+    // A direction fixed in the room turns the opposite way in the phone's frame.
+    const rate = Math.hypot(omegaDegPerSec[0], omegaDegPerSec[1], omegaDegPerSec[2]);
+    if (rate > 0.5) {
+      const axis: Vec3 = [omegaDegPerSec[0] / rate, omegaDegPerSec[1] / rate, omegaDegPerSec[2] / rate];
+      h = rotateAbout(h, axis, -rate * DEG_TO_RAD * dtSec);
+    }
+    // Gravity is known exactly, so only the heading can drift: keep the reference level.
+    this.headingRef = levelPart(h, up) ?? forwardFromGrip(up);
   }
 
   /** Mark start of Wii B-Trigger grip hold (Bowling ball / Golf club) */
@@ -251,10 +503,9 @@ export class MotionFusionEngine {
   }
 
   /**
-   * Authentic Wii B-Trigger Release!
-   * Analyzes the last 280ms of the high-frequency motion ring buffer to extract peak forward swing
-   * speed, horizontal release angle, and wrist-twist hook spin right as the player lifts their thumb!
-   * Returns null if the player wasn't swinging (so letting go while standing still NEVER accidentally throws!).
+   * Wii B-Trigger release: looks at the last 280ms of motion before the thumb lifted and returns the
+   * swing (power, release angle, hook spin), or null if the player was not swinging, so letting go
+   * while standing still never throws.
    */
   public releaseHold(profile: SwingProfile, nowMs: number = performance.now()): SwingResult | null {
     const startMs = this.holdStartMs;
@@ -266,32 +517,24 @@ export class MotionFusionEngine {
     const sMult = SENSITIVITY_MULT[this.sensitivity];
     if (nowMs - this.lastFireMs < tuning.cooldownMs) return null;
 
-    // Inspect the last 280ms of motion prior to finger lift
     const recent = this.ringBuffer.filter((f) => nowMs - f.t <= 280 && f.t >= startMs);
     if (recent.length === 0) return null;
 
     let maxAcc = 0;
     let maxGyro = 0;
-    let sumX = 0;
-    let sumY = 0;
-    let sumZ = 0;
-    let sumA = 0;
-    let sumB = 0;
-    let sumG = 0;
-
+    const sum = { lat: 0, swingLat: 0, vert: 0, yaw: 0, lift: 0, twist: 0 };
     for (const f of recent) {
       if (f.linMag > maxAcc) maxAcc = f.linMag;
       if (f.gyroMag > maxGyro) maxGyro = f.gyroMag;
-      sumX += f.lx;
-      sumY += f.ly;
-      sumZ += f.lz;
-      sumA += f.rAlpha;
-      sumB += f.rBeta;
-      sumG += f.rGamma;
+      sum.lat += f.lat;
+      sum.swingLat += f.swingLat;
+      sum.vert += f.vert;
+      sum.yaw += f.yaw;
+      sum.lift += f.lift;
+      sum.twist += f.twist;
     }
 
-    // Require genuine deliberate swing motion during release (gentle threshold so smooth swings feel effortless,
-    // while resting/canceling returns null so the ball NEVER "just goes"!)
+    // Gentle threshold so smooth swings feel effortless, while resting or changing your mind returns null.
     const minReleaseAccel = 3.6 * sMult;
     const minReleaseGyro = 72 * sMult;
     if (maxAcc < minReleaseAccel && maxGyro < minReleaseGyro) {
@@ -299,148 +542,116 @@ export class MotionFusionEngine {
     }
 
     const n = recent.length;
-    return this.buildSwingResult(
-      nowMs,
-      profile,
-      tuning,
-      maxAcc,
-      maxGyro,
-      sumX / n,
-      sumY / n,
-      sumZ / n,
-      sumA / n,
-      sumB / n,
-      sumG / n
-    );
+    return this.buildSwingResult(nowMs, profile, tuning, maxAcc, maxGyro, {
+      lat: sum.lat / n,
+      swingLat: sum.swingLat / n,
+      vert: sum.vert / n,
+      yaw: sum.yaw / n,
+      lift: sum.lift / n,
+      twist: sum.twist / n,
+    });
   }
 
   /**
-   * 6-DOF Madgwick AHRS quaternion update step (Sebastian Madgwick, 2010).
-   * Fuses gyro angular rate (rad/s) with accelerometer gravity direction for drift-free 3D attitude.
+   * Decide how the phone is being held for tilt steering. The screen's own rotation is the default;
+   * gravity overrules it when the phone is clearly raised on its side or upright, which also covers
+   * rotation lock (where the screen never turns). An automatic zero needs stronger evidence than a
+   * manual one, because the phone may just be dangling while the countdown runs.
    */
-  private updateMadgwick(gx: number, gy: number, gz: number, ax: number, ay: number, az: number, dt: number): void {
-    let q0 = this.q0;
-    let q1 = this.q1;
-    let q2 = this.q2;
-    let q3 = this.q3;
-
-    // Rate of change of quaternion from gyroscope
-    let qDot1 = 0.5 * (-q1 * gx - q2 * gy - q3 * gz);
-    let qDot2 = 0.5 * (q0 * gx + q2 * gz - q3 * gy);
-    let qDot3 = 0.5 * (q0 * gy - q1 * gz + q3 * gx);
-    let qDot4 = 0.5 * (q0 * gz + q1 * gy - q2 * gx);
-
-    const aMag = Math.hypot(ax, ay, az);
-    if (aMag > 0.5) {
-      const invA = 1 / aMag;
-      const nax = ax * invA;
-      const nay = ay * invA;
-      const naz = az * invA;
-
-      const _2q0 = 2 * q0;
-      const _2q1 = 2 * q1;
-      const _2q2 = 2 * q2;
-      const _2q3 = 2 * q3;
-      const _4q0 = 4 * q0;
-      const _4q1 = 4 * q1;
-      const _4q2 = 4 * q2;
-      const _8q1 = 8 * q1;
-      const _8q2 = 8 * q2;
-      const q0q0 = q0 * q0;
-      const q1q1 = q1 * q1;
-      const q2q2 = q2 * q2;
-      const q3q3 = q3 * q3;
-
-      // Gradient descent corrective step
-      let s0 = _4q0 * q2q2 + _2q2 * nax + _4q0 * q1q1 - _2q1 * nay;
-      let s1 = _4q1 * q3q3 - _2q3 * nax + 4 * q0q0 * q1 - _2q0 * nay - _4q1 + _8q1 * q1q1 + _8q1 * q2q2 + _4q1 * naz;
-      let s2 = 4 * q0q0 * q2 + _2q0 * nax + _4q2 * q3q3 - _2q3 * nay - _4q2 + _8q2 * q1q1 + _8q2 * q2q2 + _4q2 * naz;
-      let s3 = 4 * q1q1 * q3 - _2q1 * nax + 4 * q2q2 * q3 - _2q2 * nay;
-
-      const sNorm = Math.hypot(s0, s1, s2, s3);
-      if (sNorm > 1e-6) {
-        const invS = 1 / sNorm;
-        s0 *= invS;
-        s1 *= invS;
-        s2 *= invS;
-        s3 *= invS;
-        const beta = 0.08; // Responsive yet drift-resistant Wii gain
-        qDot1 -= beta * s0;
-        qDot2 -= beta * s1;
-        qDot3 -= beta * s2;
-        qDot4 -= beta * s3;
-      }
-    }
-
-    q0 += qDot1 * dt;
-    q1 += qDot2 * dt;
-    q2 += qDot3 * dt;
-    q3 += qDot4 * dt;
-
-    const qNorm = Math.hypot(q0, q1, q2, q3);
-    if (qNorm > 1e-6) {
-      const invQ = 1 / qNorm;
-      this.q0 = q0 * invQ;
-      this.q1 = q1 * invQ;
-      this.q2 = q2 * invQ;
-      this.q3 = q3 * invQ;
-    }
+  private decideHold(up: Vec3, screenAngle: HoldAngle, soft: boolean): HoldAngle {
+    const ax = Math.abs(up[0]);
+    const ay = Math.abs(up[1]);
+    const need = soft ? 0.7 : 0.45;
+    if (ax > need && ax > ay + 0.2) return up[0] > 0 ? 90 : -90;
+    // Top end up: portrait. (Top end down is how a bowling ball is carried, not an upside-down screen.)
+    if (ay > need && ay > ax + 0.2 && up[1] > 0) return 0;
+    return screenAngle;
   }
 
-  /** Extract Euler roll/pitch/yaw (degrees) from current Madgwick quaternion */
-  public getQuaternionEuler(): { rollDeg: number; pitchDeg: number; yawDeg: number } {
-    const { q0, q1, q2, q3 } = this;
-    const sinrCosp = 2 * (q0 * q1 + q2 * q3);
-    const cosrCosp = 1 - 2 * (q1 * q1 + q2 * q2);
-    const pitchDeg = Math.atan2(sinrCosp, cosrCosp) * RAD2DEG;
+  /**
+   * Roll (right side lower = +) and pitch (top end raised = +) in degrees for the current hold.
+   *
+   * People steer in two ways. With the phone lying back they roll the wrist about the phone's long
+   * axis; with the phone stood up they turn it like a steering wheel about the screen. Each has its
+   * own exact formula, and each formula misreads the other gesture, so the two are blended by how
+   * upright the phone is being held (`uprightness`, which is only learned while the phone is level
+   * so that steering itself cannot shift the blend).
+   */
+  private tiltFromUp(up: Vec3, hold: HoldAngle, previousPitch: number, dtMs: number | null): { roll: number; pitch: number } {
+    const { fwd, right } = holdAxes(hold);
+    const lat = dot(up, right);
+    const along = dot(up, fwd);
+    const body = Math.hypot(along, up[2]);
 
-    const sinp = clamp(2 * (q0 * q2 - q3 * q1), -1, 1);
-    const rollDeg = Math.asin(sinp) * RAD2DEG;
+    if (Math.abs(lat) < 0.25 && body > 1e-3) {
+      const now = Math.abs(along) / body;
+      const k = dtMs === null ? 1 : 1 - Math.exp(-dtMs / UPRIGHTNESS_SMOOTHING_MS);
+      this.uprightness += (now - this.uprightness) * k;
+    }
+    const wheel = smoothstep(0.82, 0.97, this.uprightness);
+    const wristRoll = Math.atan2(-lat, Math.max(Math.abs(up[2]), 0.12)) * RAD2DEG;
+    const wheelTurn = Math.atan2(-lat, Math.max(Math.abs(along), 0.12)) * RAD2DEG;
+    const roll = wristRoll * (1 - wheel) + wheelTurn * wheel;
 
-    const sinyCosp = 2 * (q0 * q3 + q1 * q2);
-    const cosyCosp = 1 - 2 * (q2 * q2 + q3 * q3);
-    const yawDeg = Math.atan2(sinyCosp, cosyCosp) * RAD2DEG;
+    // 0 = flat, 90 = upright, and it keeps counting smoothly when tipped past upright. With the phone
+    // rolled right onto its side the reading is meaningless, so the last good value is kept.
+    const pitch = body > 0.35 ? Math.atan2(along, up[2]) * RAD2DEG : previousPitch;
+    return { roll, pitch };
+  }
 
-    return { rollDeg, pitchDeg, yawDeg };
+  private applyZero(up: Vec3, soft: boolean): void {
+    this.hold = this.decideHold(up, this.lastScreenAngle, soft);
+    const { roll, pitch } = this.tiltFromUp(up, this.hold, this.lastPitch, null);
+    this.zeroRoll = soft ? clamp(roll, -AUTO_ZERO_MAX_ROLL_DEG, AUTO_ZERO_MAX_ROLL_DEG) : roll;
+    this.zeroPitch = pitch;
+    this.lastRoll = roll;
+    this.lastPitch = pitch;
+    this.pendingZero = false;
   }
 
   /**
    * Process one DeviceOrientation sample -> smooth, deadzoned, precision-curved tilt for steering,
-   * bowling aim, tennis racket angle, and archery gyro scope.
+   * bowling aim, tennis racket angle, and archery scope.
    */
   public processOrientation(sample: OrientationSample): CalibratedTilt {
-    const rawBeta = isNum(sample.beta) ? sample.beta : this.lastRawPitch;
-    const rawGamma = isNum(sample.gamma) ? sample.gamma : this.lastRawRoll;
-    const rawAlpha = isNum(sample.alpha) ? sample.alpha : this.lastRawYaw;
-    const screenAngle = sample.screenAngle ?? 0;
+    let up: Vec3 | null = null;
+    if (isNum(sample.beta) && isNum(sample.gamma)) {
+      const b = sample.beta * DEG2RAD;
+      const g = sample.gamma * DEG2RAD;
+      // "Up" in the phone's frame, from the W3C intrinsic Z-X'-Y'' angles.
+      up = [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)];
+      this.orientUp = up;
+      if (isNum(sample.timestampMs)) this.lastOrientMs = sample.timestampMs;
+    }
+    return this.computeTilt(up, sample.screenAngle, sample.timestampMs);
+  }
 
-    let roll = rawGamma;
-    let pitch = rawBeta;
-    if (screenAngle === 90) {
-      roll = rawBeta;
-      pitch = -rawGamma;
-    } else if (screenAngle === -90 || screenAngle === 270) {
-      roll = -rawBeta;
-      pitch = rawGamma;
+  /**
+   * Same result as processOrientation, but taken from the accelerometer's gravity reading. For the
+   * few phones whose browser sends motion data but no orientation events.
+   */
+  public processGravityTilt(screenAngle?: number, timestampMs?: number): CalibratedTilt {
+    return this.computeTilt(this.gravInit ? this.up : null, screenAngle, timestampMs);
+  }
+
+  private computeTilt(up: Vec3 | null, screenAngle: number | undefined, timestampMs: number | undefined): CalibratedTilt {
+    if (up) {
+      this.tiltUp = up;
+      this.lastScreenAngle = normalizeScreenAngle(screenAngle);
+      if (this.pendingZero) {
+        this.applyZero(up, this.pendingZeroSoft);
+      } else {
+        const dtMs =
+          isNum(timestampMs) && this.lastTiltMs >= 0 ? clamp(timestampMs - this.lastTiltMs, 1, 120) : 16;
+        const { roll, pitch } = this.tiltFromUp(up, this.hold, this.lastPitch, dtMs);
+        this.lastRoll = roll;
+        this.lastPitch = pitch;
+      }
+      this.hasOrientation = true;
     }
 
-    this.lastRawRoll = roll;
-    this.lastRawPitch = pitch;
-    this.lastRawYaw = rawAlpha;
-
-    if (!this.hasCalibration) {
-      this.zeroRoll = roll;
-      this.zeroPitch = pitch;
-      this.zeroYaw = rawAlpha;
-      this.hasCalibration = true;
-    }
-
-    const relRoll = clamp(roll - this.zeroRoll, -55, 55);
-    const relPitch = clamp(pitch - this.zeroPitch, -45, 45);
-    const relCompassYaw = clamp(-wrapAngleDeg(rawAlpha - this.zeroYaw), -75, 75);
-
-    // Blend integrated gyro yaw (ultra-fast, no magnetic drift) with soft compass yaw centering
-    const yawDeg = Number(clamp(this.integratedYawDeg * 0.72 + relCompassYaw * 0.28, -75, 75).toFixed(1));
+    const relRoll = clamp(wrapAngleDeg(this.lastRoll - this.zeroRoll), -55, 55);
+    const relPitch = clamp(wrapAngleDeg(this.lastPitch - this.zeroPitch), -45, 45);
 
     const applyPrecisionCurve = (deg: number, deadzone: number, maxRange: number): number => {
       const abs = Math.abs(deg);
@@ -451,10 +662,18 @@ export class MotionFusionEngine {
     };
 
     const sensBoost = this.sensitivity === 'gentle' ? 1.15 : this.sensitivity === 'pro' ? 0.9 : 1.0;
-    const targetSteerX = clamp(applyPrecisionCurve(relRoll, 4.2, 33 / sensBoost), -1, 1);
-    const targetAimY = clamp(applyPrecisionCurve(relPitch, 3.8, 28 / sensBoost), -1, 1);
+    const targetSteerX = this.hasOrientation ? clamp(applyPrecisionCurve(relRoll, 4.2, 33 / sensBoost), -1, 1) : 0;
+    const targetAimY = this.hasOrientation ? clamp(applyPrecisionCurve(relPitch, 3.8, 28 / sensBoost), -1, 1) : 0;
 
-    const ema = 0.36;
+    // Frame-rate independent smoothing (sensors run at 60 Hz on most phones but not all).
+    let ema = 0.36;
+    if (isNum(timestampMs)) {
+      if (this.lastTiltMs >= 0) {
+        const dtMs = clamp(timestampMs - this.lastTiltMs, 1, 120);
+        ema = 1 - Math.exp(-dtMs / TILT_SMOOTHING_MS);
+      }
+      this.lastTiltMs = timestampMs;
+    }
     this.smoothSteerX = this.smoothSteerX + (targetSteerX - this.smoothSteerX) * ema;
     this.smoothAimY = this.smoothAimY + (targetAimY - this.smoothAimY) * ema;
 
@@ -463,13 +682,13 @@ export class MotionFusionEngine {
       aimY: Number(this.smoothAimY.toFixed(3)),
       rawRollDeg: Number(relRoll.toFixed(1)),
       rawPitchDeg: Number(relPitch.toFixed(1)),
-      yawDeg,
+      yawDeg: Number(this.integratedYawDeg.toFixed(1)),
     };
   }
 
   /**
-   * Process one 60Hz DeviceMotion sample -> updates Madgwick quaternion, maintains 350ms ring buffer,
-   * isolates gravity-free linear acceleration, and fires peak-captured SwingResult on real gestures.
+   * Process one DeviceMotion sample -> tracks gravity, keeps the release ring buffer, and returns a
+   * SwingResult when a real gesture completes.
    */
   public processMotion(sample: MotionSample, profile: SwingProfile): SwingResult | null {
     const tuning = PROFILE_TUNING[profile] ?? PROFILE_TUNING.generic;
@@ -482,22 +701,40 @@ export class MotionFusionEngine {
         : clamp((sample.intervalMs ?? 16.6) / 1000, 0.008, 0.05);
     this.lastSampleMs = now;
 
-    // Platform normalization: iOS WebKit reports accelerationIncludingGravity with opposite sign on some builds
-    const iosAccelSign = this.platform === 'ios' ? -1 : 1;
+    const hasAcc = isNum(sample.ax) && isNum(sample.ay) && isNum(sample.az);
+    const hasAg = isNum(sample.agx) && isNum(sample.agy) && isNum(sample.agz);
 
-    // 1. Extract gravity-free linear acceleration
+    // 1. Work out which sign convention this browser uses by comparing gravity with the orientation
+    //    sensor (which is the same on every platform). Only near-still samples count.
+    if (hasAg && this.orientUp && (this.lastOrientMs < 0 || Math.abs(now - this.lastOrientMs) < 500)) {
+      const agRaw: Vec3 = [sample.agx as number, sample.agy as number, sample.agz as number];
+      const mag = Math.hypot(agRaw[0], agRaw[1], agRaw[2]);
+      if (mag > 6.5 && mag < 13.5) {
+        this.signEvidence = clamp(this.signEvidence + dot(agRaw, this.orientUp) / mag, -60, 60);
+        if (this.signEvidence > 8) this.accelSign = 1;
+        else if (this.signEvidence < -8) this.accelSign = -1;
+      }
+    }
+    const s = this.accelSign;
+
+    // 2. Gravity (pointing up) and gravity-free acceleration, both in the standard sign convention.
     let lx = 0;
     let ly = 0;
     let lz = 0;
-
-    if (isNum(sample.ax) && isNum(sample.ay) && isNum(sample.az)) {
-      lx = sample.ax;
-      ly = sample.ay;
-      lz = sample.az;
-    } else if (isNum(sample.agx) && isNum(sample.agy) && isNum(sample.agz)) {
-      const agx = sample.agx * iosAccelSign;
-      const agy = sample.agy * iosAccelSign;
-      const agz = sample.agz * iosAccelSign;
+    if (hasAcc && hasAg) {
+      // The phone's own fused gravity: exact even in the middle of a swing.
+      this.gx = s * ((sample.agx as number) - (sample.ax as number));
+      this.gy = s * ((sample.agy as number) - (sample.ay as number));
+      this.gz = s * ((sample.agz as number) - (sample.az as number));
+      this.gravInit = true;
+      lx = s * (sample.ax as number);
+      ly = s * (sample.ay as number);
+      lz = s * (sample.az as number);
+    } else if (hasAg) {
+      // No gyroscope: estimate gravity with a low-pass filter.
+      const agx = s * (sample.agx as number);
+      const agy = s * (sample.agy as number);
+      const agz = s * (sample.agz as number);
       if (!this.gravInit) {
         this.gx = agx;
         this.gy = agy;
@@ -512,30 +749,65 @@ export class MotionFusionEngine {
       lx = agx - this.gx;
       ly = agy - this.gy;
       lz = agz - this.gz;
+    } else if (hasAcc) {
+      lx = s * (sample.ax as number);
+      ly = s * (sample.ay as number);
+      lz = s * (sample.az as number);
     }
 
-    const rAlpha = isNum(sample.rotAlpha) ? sample.rotAlpha : 0;
-    const rBeta = isNum(sample.rotBeta) ? sample.rotBeta : 0;
-    const rGamma = isNum(sample.rotGamma) ? sample.rotGamma : 0;
+    const gMag = Math.hypot(this.gx, this.gy, this.gz);
+    if (this.gravInit && gMag > 3) {
+      this.up = [this.gx / gMag, this.gy / gMag, this.gz / gMag];
+    } else if (this.orientUp) {
+      this.up = this.orientUp;
+    }
+    const up = this.up;
 
-    // 2. Step 6-DOF Madgwick Quaternion filter + soft-decaying integrated yaw for Tennis aiming!
-    const gravX = isNum(sample.agx) ? sample.agx * iosAccelSign : this.gx;
-    const gravY = isNum(sample.agy) ? sample.agy * iosAccelSign : this.gy;
-    const gravZ = isNum(sample.agz) ? sample.agz * iosAccelSign : this.gz;
-    this.updateMadgwick(rBeta * DEG2RAD, rGamma * DEG2RAD, rAlpha * DEG2RAD, gravX, gravY, gravZ, dtSec);
-    // Integrate yaw smoothly with gentle return-to-center decay so it never drifts off screen
-    this.integratedYawDeg = clamp(this.integratedYawDeg * Math.pow(0.55, dtSec) - rAlpha * dtSec, -75, 75);
+    const omega: Vec3 = [
+      isNum(sample.rotX) ? sample.rotX : 0,
+      isNum(sample.rotY) ? sample.rotY : 0,
+      isNum(sample.rotZ) ? sample.rotZ : 0,
+    ];
+    const lin: Vec3 = [lx, ly, lz];
+    if ((this.gravInit && gMag > 3) || this.orientUp) {
+      this.poseReady = true;
+      this.trackHeading(up, omega, dtSec);
+    }
+    // Swings are measured along the phone's own long axis: a remote, racket, bat or club grip always
+    // runs along it, whichever way the screen happens to be turned.
+    const fwd = LONG_AXIS;
+    const right = SIDE_AXIS;
+
+    // 3. Express the motion in player terms that do not depend on how the phone is held.
+    const yaw = -dot(omega, up); // turning right about the true vertical
+    const twist = dot(omega, fwd); // wrist twist about the long axis
+    const lift = dot(omega, cross(fwd, up)); // pointing direction rising
+    const vert = dot(lin, up);
+    const lat = dot(lin, right);
+
+    // Rotation with the wrist twist taken out = the arm swinging the phone around.
+    const sw: Vec3 = [omega[0] - twist * fwd[0], omega[1] - twist * fwd[1], omega[2] - twist * fwd[2]];
+    const sweep = Math.hypot(sw[0], sw[1], sw[2]);
+    // For an under-arm swing the horizontal part of that rotation points to the player's right
+    // whichever way the screen faces, so acceleration along it is the hand veering off line.
+    const swUp = dot(sw, up);
+    const axis: Vec3 = [sw[0] - swUp * up[0], sw[1] - swUp * up[1], sw[2] - swUp * up[2]];
+    const axisMag = Math.hypot(axis[0], axis[1], axis[2]);
+    const swingLat = axisMag > 45 ? dot(lin, axis) / axisMag : 0;
+
+    // Recent turn, easing back to centre so it can never drift off screen.
+    this.integratedYawDeg = clamp(this.integratedYawDeg * Math.pow(0.55, dtSec) + yaw * dtSec, -75, 75);
 
     const linMag = Math.hypot(lx, ly, lz);
-    const gyroMag = Math.hypot(rAlpha, rBeta, rGamma);
+    const gyroMag = Math.hypot(omega[0], omega[1], omega[2]);
 
-    // 3. Push into 350ms ring buffer for Wii B-trigger hold-and-release accuracy
-    this.ringBuffer.push({ t: now, lx, ly, lz, linMag, rAlpha, rBeta, rGamma, gyroMag });
+    // 4. Ring buffer for Wii B-trigger hold-and-release accuracy
+    this.ringBuffer.push({ t: now, linMag, gyroMag, lat, swingLat, sweep, vert, yaw, lift, twist });
     while (this.ringBuffer.length > 0 && now - this.ringBuffer[0].t > 380) {
       this.ringBuffer.shift();
     }
 
-    // Update live telemetry bar (smooth decay)
+    // Live telemetry bar (smooth decay)
     const instantIntensity = clamp(Math.max(linMag / tuning.powerMaxAccel, gyroMag / tuning.powerMaxGyro), 0, 1);
     this.liveIntensity = Math.max(instantIntensity, this.liveIntensity * 0.85);
 
@@ -544,13 +816,12 @@ export class MotionFusionEngine {
       return null;
     }
 
-    // Authentic Wii B-Trigger Hold Mode (Bowling & Golf):
-    // While the player holds the ball/club, NEVER fire on backswing or gentle wind-up!
-    // The ball launches cleanly the instant they lift their thumb (releaseHold) using the 280ms ring buffer
-    // — OR if they complete an unmistakable fast forward-only whip after >=240ms of holding.
+    // Wii B-Trigger hold mode (Bowling & Golf): never fire on the backswing or wind-up. The ball
+    // launches when the thumb lifts (releaseHold), or on an unmistakable fast whip of the arm after
+    // at least 300ms of holding, for players who forget to let go.
     if (this.holdStartMs !== null) {
       const heldFor = now - this.holdStartMs;
-      const isStrongForwardWhip = heldFor >= 240 && ly > 14.5 && rBeta > 260;
+      const isStrongForwardWhip = heldFor >= 300 && sweep > 280 && linMag > 14.5;
       if (!isStrongForwardWhip) {
         return null;
       }
@@ -566,12 +837,12 @@ export class MotionFusionEngine {
       this.captureStartMs = now;
       this.peakAccel = linMag;
       this.peakGyro = gyroMag;
-      this.sumLinX = lx;
-      this.sumLinY = ly;
-      this.sumLinZ = lz;
-      this.sumRotAlpha = rAlpha;
-      this.sumRotBeta = rBeta;
-      this.sumRotGamma = rGamma;
+      this.sumLat = lat;
+      this.sumSwingLat = swingLat;
+      this.sumVert = vert;
+      this.sumYaw = yaw;
+      this.sumLift = lift;
+      this.sumTwist = twist;
       this.captureSamples = 1;
 
       if (tuning.captureWindowMs <= 25) {
@@ -582,12 +853,12 @@ export class MotionFusionEngine {
 
     this.peakAccel = Math.max(this.peakAccel, linMag);
     this.peakGyro = Math.max(this.peakGyro, gyroMag);
-    this.sumLinX += lx;
-    this.sumLinY += ly;
-    this.sumLinZ += lz;
-    this.sumRotAlpha += rAlpha;
-    this.sumRotBeta += rBeta;
-    this.sumRotGamma += rGamma;
+    this.sumLat += lat;
+    this.sumSwingLat += swingLat;
+    this.sumVert += vert;
+    this.sumYaw += yaw;
+    this.sumLift += lift;
+    this.sumTwist += twist;
     this.captureSamples += 1;
 
     const elapsed = now - this.captureStartMs;
@@ -603,23 +874,20 @@ export class MotionFusionEngine {
 
   private finalizeCapture(now: number, profile: SwingProfile, tuning: ProfileTuning): SwingResult {
     const n = Math.max(1, this.captureSamples);
-    const res = this.buildSwingResult(
-      now,
-      profile,
-      tuning,
-      this.peakAccel,
-      this.peakGyro,
-      this.sumLinX / n,
-      this.sumLinY / n,
-      this.sumLinZ / n,
-      this.sumRotAlpha / n,
-      this.sumRotBeta / n,
-      this.sumRotGamma / n
-    );
+    const res = this.buildSwingResult(now, profile, tuning, this.peakAccel, this.peakGyro, {
+      lat: this.sumLat / n,
+      swingLat: this.sumSwingLat / n,
+      vert: this.sumVert / n,
+      yaw: this.sumYaw / n,
+      lift: this.sumLift / n,
+      twist: this.sumTwist / n,
+    });
     this.capturing = false;
     this.peakAccel = 0;
     this.peakGyro = 0;
     this.captureSamples = 0;
+    // A swing that fires while the grip is still held ends the hold.
+    this.holdStartMs = null;
     return res;
   }
 
@@ -629,12 +897,7 @@ export class MotionFusionEngine {
     tuning: ProfileTuning,
     peakAccel: number,
     peakGyro: number,
-    avgLx: number,
-    avgLy: number,
-    _avgLz: number,
-    avgRotA: number,
-    avgRotB: number,
-    avgRotG: number
+    avg: { lat: number; swingLat: number; vert: number; yaw: number; lift: number; twist: number }
   ): SwingResult {
     // Fused normalized power (0.38..1.00)
     const accelNorm = clamp(
@@ -650,36 +913,43 @@ export class MotionFusionEngine {
     const fused = Math.max(accelNorm, gyroNorm, (accelNorm + gyroNorm) * 0.62);
     const power = Number(clamp(0.38 + fused * 0.62, 0.38, 1.0).toFixed(3));
 
-    // Directional horizontal vector (-1 left .. +1 right)
-    // Fuse gyro yaw rate (rotAlpha) + lateral linear accel (avgLx) + integrated quaternion yaw!
-    const dirFromAccel = clamp(avgLx / 11, -1, 1);
-    const dirFromGyro = clamp(-avgRotA / 215, -1, 1);
-    const dirFromYaw = clamp(this.integratedYawDeg / 45, -1, 1);
+    // Under-arm pendulum swings (Bowling, Golf): the phone hangs down and can be gripped any way
+    // round, so a turn and a wrist twist look alike and the tilt reading means nothing. The line
+    // comes only from the hand veering out of the swing, and the hook only from the twist, as in
+    // Wii Bowling.
+    const pendulum = profile === 'bowling' || profile === 'golf';
 
-    let rawDir =
-      Math.abs(avgRotA) > 35
-        ? dirFromGyro * 0.62 + dirFromAccel * 0.28 + dirFromYaw * 0.1
-        : dirFromAccel * 0.72 + dirFromYaw * 0.28;
+    let rawDir: number;
+    let spinValue: number;
+    const spinFromTwist = clamp(avg.twist / 200, -1, 1);
 
-    // Slight roll-tilt influence when user deliberately aims racket/ball left or right
-    if (Math.abs(rawDir) < 0.2 && Math.abs(this.smoothSteerX) > 0.22) {
-      rawDir = this.smoothSteerX * 0.82;
+    if (pendulum) {
+      rawDir = clamp(avg.swingLat / 12, -1, 1) * 0.55;
+      spinValue = spinFromTwist;
+    } else {
+      // Side-arm swings (Tennis, Bat...): which way the phone turned about the true vertical. That
+      // reads the same for any grip. A straight push with no turn falls back on the sideways shove.
+      const dirFromAccel = clamp(avg.lat / 11, -1, 1);
+      const dirFromGyro = clamp(avg.yaw / 215, -1, 1);
+      const dirFromYaw = clamp(this.integratedYawDeg / 45, -1, 1);
+      rawDir =
+        Math.abs(avg.yaw) > 35
+          ? dirFromGyro * 0.8 + dirFromYaw * 0.2
+          : dirFromAccel * 0.6 + dirFromYaw * 0.4;
+      // A straight swing with the phone deliberately tilted aims that way.
+      if (Math.abs(rawDir) < 0.2 && Math.abs(this.smoothSteerX) > 0.22) {
+        rawDir = this.smoothSteerX * 0.82;
+      }
+      const spinFromTilt = clamp(this.smoothSteerX * 0.7, -1, 1);
+      spinValue = Math.abs(avg.twist) > 50 ? spinFromTwist : spinFromTwist * 0.55 + spinFromTilt * 0.45;
     }
     const direction = Number(clamp(rawDir, -1, 1).toFixed(3));
+    const spin = Number(clamp(spinValue, -1, 1).toFixed(3));
 
-    // Wrist twist spin (-1 left hook/backspin slice .. +1 right hook/topspin)
-    const spinFromTwist = clamp(avgRotG / 200, -1, 1);
-    const spinFromTilt = clamp(this.smoothSteerX * 0.7, -1, 1);
-    const spin = Number(
-      clamp(Math.abs(avgRotG) > 50 ? spinFromTwist : spinFromTwist * 0.55 + spinFromTilt * 0.45, -1, 1).toFixed(3)
-    );
-
-    // Upward lob detection (clear upward lift / pitch with smaller horizontal whip)
-    const isLob =
-      profile === 'tennis' &&
-      (avgLy > 7.2 || avgRotB > 165) &&
-      Math.abs(avgLx) < Math.abs(avgLy) * 0.65 &&
-      Math.abs(avgRotA) < 165;
+    // Upward lob: the phone was flicked or lifted up rather than swung across.
+    const upFlick = avg.vert > 7.2 || avg.lift > 165;
+    const sidewaysSwing = Math.abs(avg.lat) > 7 && Math.abs(avg.lat) > Math.abs(avg.vert);
+    const isLob = profile === 'tennis' && upFlick && !sidewaysSwing && Math.abs(avg.yaw) < 165;
 
     const stroke: 'forehand' | 'backhand' | 'lob' = isLob
       ? 'lob'

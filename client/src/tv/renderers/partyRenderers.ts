@@ -1,5 +1,41 @@
 import { drawCalloutPill, drawPlayerToken, drawRoundedRect, drawWrappedGift, type PlayerMetaMap } from './renderUtils';
 
+/**
+ * Aspect of the play field for the top-down arena games (Coin Rush, Hot Potato, Snowball,
+ * Floor is Lava). MUST equal ARENA_ASPECT in server/engine/games/arenaGeometry.ts: the server
+ * simulates speeds and hit radii for a field of exactly this shape.
+ */
+export const ARENA_ASPECT = 16 / 9;
+
+export interface ArenaRect {
+  /** Left / top of the play field in canvas px. */
+  x: number;
+  y: number;
+  /** Size of the play field in canvas px (always ARENA_ASPECT wide). */
+  w: number;
+  h: number;
+  /** Pixels per arena unit: a server radius r is drawn as a circle of r * unit px. */
+  unit: number;
+}
+
+/**
+ * Largest ARENA_ASPECT rectangle centred inside the canvas (minus `pad` on every side).
+ * Unit-square game coordinates map to it as (x + gx * w, y + gy * h). Because the field always has
+ * the aspect the server simulates, a stick pushed at 45 degrees moves at 45 degrees on the TV and a
+ * hit radius is a true circle of exactly the drawn size, whatever shape the TV / window is.
+ */
+export function fitArena(canvasW: number, canvasH: number, pad = 0): ArenaRect {
+  const availW = Math.max(1, canvasW - pad * 2);
+  const availH = Math.max(1, canvasH - pad * 2);
+  let w = availW;
+  let h = w / ARENA_ASPECT;
+  if (h > availH) {
+    h = availH;
+    w = h * ARENA_ASPECT;
+  }
+  return { x: (canvasW - w) / 2, y: (canvasH - h) / 2, w, h, unit: Math.sqrt(w * h) };
+}
+
 export function renderBumper(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -104,36 +140,48 @@ export function renderCoinRush(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Ornate checkered courtyard floor
-  const pad = 34;
-  const fw = w - pad * 2;
-  const fh = h - pad * 2;
+  // Ornate checkered courtyard floor (letterboxed to the simulated 16:9 arena)
+  const arena = fitArena(w, h, 34);
+  const ax = arena.x;
+  const ay = arena.y;
+  const fw = arena.w;
+  const fh = arena.h;
+  // Drawn sizes come from the server's hit radii, so what touches on screen is what collides.
+  const playerR = Number(state.playerRadius ?? 0.028) * arena.unit;
+  const itemR = Number(state.itemRadius ?? 0.018) * arena.unit;
   ctx.save();
-  drawRoundedRect(ctx, pad, pad, fw, fh, 28);
+  drawRoundedRect(ctx, ax, ay, fw, fh, 28);
   ctx.fillStyle = fever ? '#312E81' : '#1E3A5F';
   ctx.fill();
   ctx.clip();
 
   const tile = 54;
   ctx.fillStyle = fever ? 'rgba(250, 204, 21, 0.06)' : 'rgba(255, 255, 255, 0.045)';
-  for (let gx = pad; gx < pad + fw; gx += tile) {
-    for (let gy = pad; gy < pad + fh; gy += tile) {
-      if ((Math.floor((gx - pad) / tile) + Math.floor((gy - pad) / tile)) % 2 === 0) {
+  for (let gx = ax; gx < ax + fw; gx += tile) {
+    for (let gy = ay; gy < ay + fh; gy += tile) {
+      if ((Math.floor((gx - ax) / tile) + Math.floor((gy - ay) / tile)) % 2 === 0) {
         ctx.fillRect(gx, gy, tile, tile);
       }
     }
   }
   ctx.restore();
 
-  drawRoundedRect(ctx, pad, pad, fw, fh, 28);
+  drawRoundedRect(ctx, ax, ay, fw, fh, 28);
   ctx.strokeStyle = fever ? '#FACC15' : '#38BDF8';
   ctx.lineWidth = 5;
   ctx.stroke();
 
   const items = (state.items as Array<{ x: number; y: number; kind: string }>) || [];
+  // The loot art below is authored around a ~16 px radius: scale it to the real pickup radius.
+  const itemScale = itemR / 16;
   for (const it of items) {
-    const ix = pad + it.x * fw;
-    const iy = pad + it.y * fh + Math.sin(time * 6 + ix) * 3;
+    const itemX = ax + it.x * fw;
+    const itemY = ay + it.y * fh + Math.sin(time * 6 + itemX) * 3;
+    ctx.save();
+    ctx.translate(itemX, itemY);
+    ctx.scale(itemScale, itemScale);
+    const ix = 0;
+    const iy = 0;
     if (it.kind === 'coin') {
       // Minted 3D gold coin with specular glint
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
@@ -187,13 +235,14 @@ export function renderCoinRush(
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+    ctx.restore();
   }
 
   const runners = (state.runners as Array<Record<string, unknown>>) || [];
   for (const r of runners) {
-    const rx = pad + Number(r.x) * fw;
-    const ry = pad + Number(r.y) * fh;
-    drawPlayerToken(ctx, rx, ry, 23, String(r.color), String(r.name), {
+    const rx = ax + Number(r.x) * fw;
+    const ry = ay + Number(r.y) * fh;
+    drawPlayerToken(ctx, rx, ry, playerR, String(r.color), String(r.name), {
       playerId: String(r.playerId),
       meta,
       highlight: Boolean(r.boosting),
@@ -221,8 +270,11 @@ export function renderHotPotato(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  const pad = 38;
-  drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, 30);
+  // Play field letterboxed to the simulated 16:9 arena
+  const arena = fitArena(w, h, 38);
+  // Token size = the server's tag radius: the bomb passes exactly when two tokens touch.
+  const playerR = Number(state.playerRadius ?? 0.03) * arena.unit;
+  drawRoundedRect(ctx, arena.x, arena.y, arena.w, arena.h, 30);
   ctx.fillStyle = 'rgba(255,255,255,0.05)';
   ctx.fill();
   ctx.strokeStyle = urgency > 0.65 ? '#EF4444' : '#F59E0B';
@@ -233,7 +285,7 @@ export function renderHotPotato(
   ctx.strokeStyle = urgency > 0.65 ? 'rgba(239,68,68,0.28)' : 'rgba(251,191,36,0.14)';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(w / 2, h / 2, 110 + Math.sin(time * 8) * 8, 0, Math.PI * 2);
+  ctx.arc(w / 2, h / 2, arena.unit * 0.1 + Math.sin(time * 8) * 8, 0, Math.PI * 2);
   ctx.stroke();
 
   drawCalloutPill(
@@ -248,8 +300,8 @@ export function renderHotPotato(
   const boomFlash = Number(state.boomFlash ?? 0);
   if (boomFlash > 0) {
     const bp = state.boomPos as { x: number; y: number };
-    const bx = pad + (bp?.x ?? 0.5) * (w - pad * 2);
-    const by = pad + (bp?.y ?? 0.5) * (h - pad * 2);
+    const bx = arena.x + (bp?.x ?? 0.5) * arena.w;
+    const by = arena.y + (bp?.y ?? 0.5) * arena.h;
     const ex = ctx.createRadialGradient(bx, by, 10, bx, by, (1.1 - boomFlash) * 200);
     ex.addColorStop(0, `rgba(254, 240, 138, ${boomFlash})`);
     ex.addColorStop(0.5, `rgba(249, 115, 22, ${boomFlash * 0.7})`);
@@ -262,13 +314,13 @@ export function renderHotPotato(
 
   const runners = (state.runners as Array<Record<string, unknown>>) || [];
   for (const r of runners) {
-    const rx = pad + Number(r.x) * (w - pad * 2);
-    const ry = pad + Number(r.y) * (h - pad * 2);
+    const rx = arena.x + Number(r.x) * arena.w;
+    const ry = arena.y + Number(r.y) * arena.h;
     const hasBomb = Boolean(r.hasBomb);
     const alive = Boolean(r.alive);
 
     if (hasBomb) {
-      const pulse = 38 + Math.sin(time * (10 + urgency * 26)) * 10;
+      const pulse = playerR * 1.6 + Math.sin(time * (10 + urgency * 26)) * 10;
       const g = ctx.createRadialGradient(rx, ry, 10, rx, ry, pulse);
       g.addColorStop(0, 'rgba(239, 68, 68, 0.55)');
       g.addColorStop(1, 'rgba(239, 68, 68, 0)');
@@ -278,14 +330,16 @@ export function renderHotPotato(
       ctx.fill();
 
       // Draw actual sparking wrapped Prank Gift Bomb hovering beside holder!
-      drawWrappedGift(ctx, rx + 18, ry - 32, 22, 22, '#DC2626', '#FACC15', true);
+      const bombX = rx + playerR * 0.75;
+      const bombY = ry - playerR * 1.35;
+      drawWrappedGift(ctx, bombX, bombY, 22, 22, '#DC2626', '#FACC15', true);
       ctx.fillStyle = '#FEF08A';
       ctx.beginPath();
-      ctx.arc(rx + 29, ry - 38 + Math.sin(time * 30) * 3, 4.5, 0, Math.PI * 2);
+      ctx.arc(bombX + 11, bombY - 6 + Math.sin(time * 30) * 3, 4.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    drawPlayerToken(ctx, rx, ry, alive ? 24 : 18, String(r.color), String(r.name), {
+    drawPlayerToken(ctx, rx, ry, alive ? playerR : playerR * 0.75, String(r.color), String(r.name), {
       playerId: String(r.playerId),
       meta,
       highlight: hasBomb,
@@ -331,10 +385,13 @@ export function renderFloorLava(
     );
   }
 
-  const gx = w * 0.14;
-  const gy = h * 0.16;
-  const gw = w * 0.72;
-  const gh = h * 0.72;
+  // The unit square of the simulation is letterboxed to the simulated 16:9 arena.
+  const arena = fitArena(w, h, 0);
+  const playerR = Number(state.playerRadius ?? 0.026) * arena.unit;
+  const gx = arena.x + arena.w * 0.14;
+  const gy = arena.y + arena.h * 0.16;
+  const gw = arena.w * 0.72;
+  const gh = arena.h * 0.72;
   const cellW = gw / 4;
   const cellH = gh / 4;
 
@@ -425,9 +482,9 @@ export function renderFloorLava(
 
   const players = (state.players as Array<Record<string, unknown>>) || [];
   for (const p of players) {
-    const px = Number(p.x) * w;
-    const py = Number(p.y) * h;
-    drawPlayerToken(ctx, px, py, 22, String(p.color), String(p.name), {
+    const px = arena.x + Number(p.x) * arena.w;
+    const py = arena.y + Number(p.y) * arena.h;
+    drawPlayerToken(ctx, px, py, playerR, String(p.color), String(p.name), {
       playerId: String(p.playerId),
       meta,
       dim: Boolean(p.fallen),

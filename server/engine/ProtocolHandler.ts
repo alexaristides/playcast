@@ -96,6 +96,22 @@ export function handleClientEvent(
     return;
   }
 
+  if (event === 'player:ready') {
+    const room = roomManager.getRoomBySocket(socketId);
+    const player = room?.getPlayerBySocket(socketId);
+    if (!room || !player) return;
+    room.handlePlayerReady(player.id);
+    return;
+  }
+
+  if (event === 'game:pose') {
+    const room = roomManager.getRoomBySocket(socketId);
+    const player = room?.getPlayerBySocket(socketId);
+    if (!room || !player) return;
+    room.handlePlayerPose(player.id, payload.p);
+    return;
+  }
+
   if (event === 'game:input') {
     const room = roomManager.getRoomBySocket(socketId);
     const player = room?.getPlayerBySocket(socketId);
@@ -119,6 +135,13 @@ export function handleClientEvent(
     room.handleBoardStarDecision(player.id, Boolean(payload.buy));
     return;
   }
+
+  // Every control message gets an answer, so the screen that sent it knows it arrived.
+  let answered = false;
+  const ack = (response: unknown) => {
+    answered = true;
+    cb.ack(response);
+  };
 
   // Authorized TV host or VIP player commands
   const getAuthorizedRoom = () => {
@@ -144,10 +167,10 @@ export function handleClientEvent(
     case 'control:add_bot': {
       const room = getAuthorizedRoom();
       if (!room) {
-        cb.ack({ ok: false, error: 'Unauthorized' });
+        ack({ ok: false, error: 'Unauthorized' });
         return;
       }
-      cb.ack(room.addBot());
+      ack(room.addBot());
       break;
     }
     case 'control:remove_bot': {
@@ -163,37 +186,37 @@ export function handleClientEvent(
     case 'control:start_game': {
       const room = getAuthorizedRoom();
       if (!room) {
-        cb.ack({ ok: false, error: 'Only TV or VIP can start games' });
+        ack({ ok: false, error: 'Only TV or VIP can start games' });
         return;
       }
-      cb.ack(room.startQuickGame(payload.gameId as GameId));
+      ack(room.startQuickGame(payload.gameId as GameId));
       break;
     }
     case 'control:start_board': {
       const room = getAuthorizedRoom();
       if (!room) {
-        cb.ack({ ok: false, error: 'Only TV or VIP can start games' });
+        ack({ ok: false, error: 'Only TV or VIP can start games' });
         return;
       }
-      cb.ack(room.startBoardMode(typeof payload.maxTurns === 'number' ? payload.maxTurns : 5));
+      ack(room.startBoardMode(typeof payload.maxTurns === 'number' ? payload.maxTurns : 5));
       break;
     }
     case 'control:start_cup': {
       const room = getAuthorizedRoom();
       if (!room) {
-        cb.ack({ ok: false, error: 'Only TV or VIP can start games' });
+        ack({ ok: false, error: 'Only TV or VIP can start games' });
         return;
       }
-      cb.ack(room.startCupMode(String(payload.cupId || '')));
+      ack(room.startCupMode(String(payload.cupId || '')));
       break;
     }
     case 'control:start_shuffle': {
       const room = getAuthorizedRoom();
       if (!room) {
-        cb.ack({ ok: false, error: 'Only TV or VIP can start games' });
+        ack({ ok: false, error: 'Only TV or VIP can start games' });
         return;
       }
-      cb.ack(room.startShuffleMode());
+      ack(room.startShuffleMode());
       break;
     }
     case 'control:skip_intro': {
@@ -217,4 +240,6 @@ export function handleClientEvent(
       break;
     }
   }
+
+  if (!answered && event.startsWith('control:')) cb.ack({ ok: true });
 }

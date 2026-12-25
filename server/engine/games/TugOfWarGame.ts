@@ -6,7 +6,33 @@ interface Puller {
   team: 0 | 1; // 0 = left (Crimson), 1 = right (Glacier)
   surgeHits: number;
   pullAnim: number;
+  /** Seconds left recovering from an off-beat slip; pulls are ignored until it runs out. */
+  stumble: number;
+  slips: number;
   lastCallout: string;
+}
+
+// The rhythm ring is golden while pulsePhase >= GOLD_FROM or <= GOLD_TO (unchanged).
+const GOLD_FROM = 0.78;
+const GOLD_TO = 0.14;
+/**
+ * Either side of the golden window a pull is still an ordinary PULL, exactly as before, so network /
+ * motion latency never turns an on-beat yank into a penalty. Only the middle of the off-beat costs.
+ */
+const NEAR_BEAT_PHASE = 0.1;
+/** Off-beat pull: the puller slips, hands this much rope (per team, before team-size scaling) back... */
+const SLIP_GIVEBACK = 0.03;
+/**
+ * ...and needs this long to find their footing. Tuned by simulation: at 0.42 s a blind shaker (any
+ * interval from 0.1 s to 0.6 s) still out-pulled a player hitting every beat; at 0.65 s the best blind
+ * shake rate moves under half the rope of one clean pull per beat. A slip early in the off-beat still
+ * leaves the next golden window reachable; a late one costs that beat.
+ */
+const SLIP_STUMBLE_SEC = 0.65;
+
+/** Per-step probability for a bot action tuned as `per50ms` on the old 20 Hz loop, for any tick length. */
+function botChance(per50ms: number, dt: number): boolean {
+  return Math.random() < 1 - Math.pow(1 - per50ms, dt / 0.05);
 }
 
 export class TugOfWarGame extends BaseGame {
@@ -26,6 +52,8 @@ export class TugOfWarGame extends BaseGame {
         team: 0,
         surgeHits: 0,
         pullAnim: 0,
+        stumble: 0,
+        slips: 0,
         lastCallout: '',
       };
     }
@@ -48,6 +76,7 @@ export class TugOfWarGame extends BaseGame {
     rotated.forEach((p, idx) => {
       const team: 0 | 1 = idx % 2 === 0 ? 0 : 1;
       this.pullers[p.id].team = team;
+      this.pullers[p.id].stumble = 0;
       this.pullers[p.id].lastCallout = '';
       this.playerStatus[p.id] = `Heat ${h}/3 · ${team === 0 ? 'LEFT SQUAD 🔴' : 'RIGHT SQUAD 🔵'}`;
     });
@@ -55,28 +84,43 @@ export class TugOfWarGame extends BaseGame {
   }
 
   private isGoldenWindow(): boolean {
-    return this.pulsePhase >= 0.78 || this.pulsePhase <= 0.14;
+    return this.pulsePhase >= GOLD_FROM || this.pulsePhase <= GOLD_TO;
+  }
+
+  /** Golden window plus the latency grace band on both sides. */
+  private isNearBeat(): boolean {
+    return this.pulsePhase >= GOLD_FROM - NEAR_BEAT_PHASE || this.pulsePhase <= GOLD_TO + NEAR_BEAT_PHASE;
   }
 
   protected onInput(playerId: string, packet: PlayerInputPacket): void {
     if (packet.type !== 'pull' && packet.type !== 'action') return;
     if (this.intermission > 0) return;
     const pl = this.pullers[playerId];
-    if (!pl || pl.pullAnim > 0.12) return; // prevents spam macros
+    // One yank is one pull: while the pull animation runs (0.24 s) anything further is ignored, not
+    // punished. The tail end of a real yank, or a double tap, must never count as an off-beat slip.
+    if (!pl || pl.pullAnim > 0 || pl.stumble > 0) return;
 
-    pl.pullAnim = 0.24;
     const golden = this.isGoldenWindow();
     const teamSize = Math.max(1, Object.values(this.pullers).filter((x) => x.team === pl.team).length);
+    const towardOwnSide = pl.team === 0 ? -1 : 1;
+
+    if (!golden && !this.isNearBeat()) {
+      // Off the beat: feet slip, a little rope goes back to the other side, and it takes a moment to
+      // recover. This is what makes rhythm beat blind shaking — on-beat pulls are untouched.
+      this.ropePos -= towardOwnSide * (SLIP_GIVEBACK / teamSize);
+      pl.stumble = SLIP_STUMBLE_SEC;
+      pl.slips += 1;
+      pl.lastCallout = 'SLIP! 💦';
+      this.playerStatus[playerId] = 'SLIPPED! Wait for the gold ring…';
+      this.emitSound('pop', 0.6);
+      return;
+    }
+
+    pl.pullAnim = 0.24;
     // Linearly normalize by teamSize so uneven teams (2v1, 3v2, 4v3) have 100% identical total pulling power!
     const normalizedForce = (golden ? 0.18 : 0.06) / teamSize;
-
-    if (pl.team === 0) {
-      this.ropePos -= normalizedForce;
-      this.teamPullPower[0] += golden ? 2 : 1;
-    } else {
-      this.ropePos += normalizedForce;
-      this.teamPullPower[1] += golden ? 2 : 1;
-    }
+    this.ropePos += towardOwnSide * normalizedForce;
+    this.teamPullPower[pl.team] += golden ? 2 : 1;
 
     if (golden) {
       pl.surgeHits += 1;
@@ -97,6 +141,7 @@ export class TugOfWarGame extends BaseGame {
 
     for (const pl of Object.values(this.pullers)) {
       if (pl.pullAnim > 0) pl.pullAnim = Math.max(0, pl.pullAnim - dt);
+      if (pl.stumble > 0) pl.stumble = Math.max(0, pl.stumble - dt);
     }
 
     if (this.intermission > 0) {
@@ -132,13 +177,17 @@ export class TugOfWarGame extends BaseGame {
     }
   }
 
-  protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, _pulse: boolean): void {
     if (this.intermission > 0) return;
     const pl = this.pullers[botId];
-    if (!pl || pl.pullAnim > 0.12) return;
-    if (this.isGoldenWindow() && Math.random() < 0.35) {
-      this.handleInput(botId, { type: 'pull' });
-    } else if (Math.random() < 0.06) {
+    if (!pl || pl.pullAnim > 0.12 || pl.stumble > 0) return;
+    if (this.isGoldenWindow()) {
+      if (botChance(0.35, dt)) this.handleInput(botId, { type: 'pull' });
+    } else if (this.isNearBeat()) {
+      // Slightly early / late yank — an ordinary pull
+      if (botChance(0.06, dt)) this.handleInput(botId, { type: 'pull' });
+    } else if (botChance(0.012, dt)) {
+      // Now and then a bot loses the rhythm and slips, like a person would
       this.handleInput(botId, { type: 'pull' });
     }
   }
@@ -165,6 +214,7 @@ export class TugOfWarGame extends BaseGame {
           avatarId: p.avatarId,
           team: pl.team,
           pulling: pl.pullAnim > 0,
+          slipping: pl.stumble > 0,
           lastCallout: pl.lastCallout,
         };
       }),

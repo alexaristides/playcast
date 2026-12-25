@@ -1,4 +1,5 @@
 import { drawCalloutPill, drawLayeredPine, drawPlayerToken, drawRoundedRect, type PlayerMetaMap } from './renderUtils';
+import { axisFromAngles, drawBat, drawClub, drawRacket, glide, heldPose, mirroredForFarSide, projectFromBehind } from './poseDraw';
 
 export function renderBowling(
   ctx: CanvasRenderingContext2D,
@@ -208,8 +209,25 @@ export function renderBowling(
     }
 
     // Glossy 3D pearl bowling ball + motion trail!
-    const { px: bx, py: by, scale: bScale } = mapPoint(ball.x, ball.y);
-    const br = Math.max(10, (n > 6 ? 15 : 21) * bScale);
+    const rest = mapPoint(ball.x, ball.y);
+    let bx = rest.px;
+    let by = rest.py;
+    let br = Math.max(10, (n > 6 ? 15 : 21) * rest.scale);
+    if (!ball.active && !lane.done) {
+      // Waiting to roll: the ball is in the bowler's hand and copies the phone's under-arm swing
+      // (drawn back and up toward the camera, then forward). Touch players and bots hold it still
+      // with a gentle sway. Sideways position stays with the aim, so only a little of the hand's
+      // sideways movement is shown.
+      const hand = heldPose(pid, { axis: axisFromAngles(0, 0.12 + Math.sin(time * 1.5 + cx) * 0.05) });
+      const arm = Math.min(laneH * 0.2, botW * 0.9);
+      const maxSide = botW * 0.22;
+      const [sideways, up, forward] = hand.axis;
+      // Raised (address held high, or the follow-through): the ball lifts. Arm hanging or drawn back:
+      // it sinks a touch and swells as it comes toward the camera. It never leaves the lane.
+      bx += Math.max(-maxSide, Math.min(maxSide, sideways * arm * 0.35));
+      by += -Math.max(0, up - 0.12) * arm * 0.95 + Math.max(0, -up) * arm * 0.16;
+      br *= 1 + 0.16 * Math.max(0, 1 - forward);
+    }
 
     if (ball.active) {
       const trailG = ctx.createLinearGradient(bx, by, bx, by + 55);
@@ -442,13 +460,16 @@ export function renderTennis(
       ctx.restore();
     }
 
-    // Racket switches cleanly between RIGHT (Forehand) & LEFT (Backhand)!
+    // The racket copies the player's phone live (which way it points, and how the wrist turns the
+    // strings). Touch players and bots get the old stance: racket up on the forehand or backhand
+    // side, snapping across while the server's swing animation runs.
     const swing = Number(pl.swingAnim || 0);
     const isBackhand = String(pl.lastStroke || 'forehand') === 'backhand';
     const sideSign = isBackhand ? -1 : 1;
-    ctx.save();
-    ctx.translate(px + sideSign * 24, py);
+    const farSide = Number(pl.y) < 0.5;
     if (swing > 0) {
+      ctx.save();
+      ctx.translate(px + sideSign * 24, py);
       ctx.strokeStyle = ball?.isSmash ? 'rgba(250, 204, 21, 0.9)' : 'rgba(255, 255, 255, 0.78)';
       ctx.lineWidth = 6.5;
       ctx.beginPath();
@@ -458,20 +479,24 @@ export function renderTennis(
         ctx.arc(-8, 0, 34, -Math.PI * 0.85, Math.PI * 0.25);
       }
       ctx.stroke();
+      ctx.restore();
     }
-    ctx.rotate(swing > 0 ? -1.45 * sideSign : 0.35 * sideSign);
-    ctx.strokeStyle = '#F8FAFC';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(0, 14);
-    ctx.lineTo(0, -12);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.beginPath();
-    ctx.ellipse(0, -24, 11, 15, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    const racketCanned =
+      swing > 0
+        ? { axis: axisFromAngles(-sideSign * 1.35, 0.12), face: [0, 0.2, -1] as [number, number, number], speed: 700 }
+        : {
+            axis: axisFromAngles(sideSign * 0.4 + Math.sin(time * 2 + px) * 0.06, 1.05),
+            face: [0, 0.2, -1] as [number, number, number],
+            speed: 0,
+          };
+    let racketPose = heldPose(String(pl.playerId), racketCanned);
+    // Players at the far end face the camera, so their right hand is on our left.
+    if (racketPose.live && farSide) racketPose = mirroredForFarSide(racketPose);
+    const handSide = racketPose.live ? (farSide ? -1 : 1) : sideSign;
+    drawRacket(ctx, px + handSide * 24, py + 2, racketPose, Math.max(40, h * (farSide ? 0.085 : 0.105)), String(pl.color), {
+      glow: isTarget && Boolean(ball?.sweetSpot),
+      trailKey: racketPose.live ? `racket:${String(pl.playerId)}` : undefined,
+    });
 
     drawPlayerToken(ctx, px, py, 23, String(pl.color), String(pl.name), {
       playerId: String(pl.playerId),
@@ -706,8 +731,8 @@ export function renderArchery(
 
   const archers = (state.archers as Array<Record<string, unknown>>) || [];
   for (const a of archers) {
-    const ax = cx + Number(a.aimX) * rangeR;
-    const ay = cy + Number(a.aimY) * rangeR;
+    const ax = cx + glide(`aim-x:${String(a.playerId)}`, Number(a.aimX)) * rangeR;
+    const ay = cy + glide(`aim-y:${String(a.playerId)}`, Number(a.aimY)) * rangeR;
     const color = String(a.color);
     if (Number(a.arrowsLeft) > 0) {
       ctx.save();
@@ -753,6 +778,44 @@ export function renderArchery(
   }
 }
 
+/**
+ * Golf geometry. The server measures every golf distance in normalized units (x / width, y / height), so
+ * a "circle" of normalized radius r around the pin is an r*w by r*h ellipse on screen. Drawing with these
+ * helpers keeps the picture identical to what the server scores, at any TV aspect ratio.
+ */
+export function golfScreenEllipse(
+  cxNorm: number,
+  cyNorm: number,
+  rNorm: number,
+  w: number,
+  h: number
+): { cx: number; cy: number; rx: number; ry: number } {
+  return { cx: cxNorm * w, cy: cyNorm * h, rx: rNorm * w, ry: rNorm * h };
+}
+
+/** True when a ball at normalized (ballX, ballY) is drawn inside the given screen ellipse. */
+export function golfBallInsideEllipse(
+  ballX: number,
+  ballY: number,
+  e: { cx: number; cy: number; rx: number; ry: number },
+  w: number,
+  h: number
+): boolean {
+  const dx = (ballX * w - e.cx) / Math.max(1e-6, e.rx);
+  const dy = (ballY * h - e.cy) / Math.max(1e-6, e.ry);
+  return dx * dx + dy * dy <= 1;
+}
+
+/**
+ * Screen-space tip offset of the aim arrow for a shot aimed `angle` radians off straight up-screen.
+ * `lenPx` is the arrow's length for a dead-straight shot; the arrow follows the line the ball really
+ * flies (sin * width, cos * height), so on a wide TV sideways aims lean further than the raw angle.
+ */
+export function golfAimOffset(angle: number, lenPx: number, w: number, h: number): { dx: number; dy: number } {
+  const l = lenPx / Math.max(1, h);
+  return { dx: Math.sin(angle) * l * w, dy: -Math.cos(angle) * l * h };
+}
+
 export function renderGolf(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -795,54 +858,57 @@ export function renderGolf(
 
   const px = hole.pinX * w;
   const py = hole.pinY * h;
-  const greenR = hole.greenR * Math.min(w, h);
+  // Dry land ends exactly where the server starts calling "SPLASH!" (islandR is sent by the server).
+  const islandR = Number(state.islandR) > 0 ? Number(state.islandR) : hole.greenR * 1.42;
+  const land = golfScreenEllipse(hole.pinX, hole.pinY, islandR, w, h);
+  const green = golfScreenEllipse(hole.pinX, hole.pinY, hole.greenR, w, h);
 
-  // Shallow turquoise reef & animated shoreline foam rings
+  // Shallow turquoise reef & animated shoreline foam rings (decorative: this is still water)
+  const foam = Math.sin(time * 2) * 5;
   ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
   ctx.beginPath();
-  ctx.ellipse(px, py + 14, greenR * 1.85 + Math.sin(time * 2) * 5, greenR * 1.65 + Math.sin(time * 2) * 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py, land.rx * 1.16 + foam, land.ry * 1.16 + foam, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Warm sandy beach perimeter
+  // Warm sandy beach perimeter — its outer edge is the scoring boundary between land and water
   ctx.fillStyle = '#FDE68A';
   ctx.beginPath();
-  ctx.ellipse(px, py + 12, greenR * 1.62, greenR * 1.45, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py, land.rx, land.ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Lush fairway rough
   ctx.fillStyle = '#15803D';
   ctx.beginPath();
-  ctx.ellipse(px, py + 10, greenR * 1.48, greenR * 1.32, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py, land.rx * 0.9, land.ry * 0.9, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Mowed putting green with subtle stripe pattern
   ctx.save();
   ctx.beginPath();
-  ctx.arc(px, py, greenR, 0, Math.PI * 2);
+  ctx.ellipse(px, py, green.rx, green.ry, 0, 0, Math.PI * 2);
   ctx.fillStyle = '#22C55E';
   ctx.fill();
   ctx.clip();
   ctx.fillStyle = 'rgba(134, 239, 172, 0.25)';
-  for (let gx = px - greenR; gx < px + greenR; gx += 24) {
-    ctx.fillRect(gx, py - greenR, 12, greenR * 2);
+  for (let gx = px - green.rx; gx < px + green.rx; gx += 24) {
+    ctx.fillRect(gx, py - green.ry, 12, green.ry * 2);
   }
   ctx.restore();
 
-  // Sculpted sand bunker with recessed lip shadow
-  const bkx = hole.bunkerX * w;
-  const bky = hole.bunkerY * h;
+  // Sculpted sand bunker with recessed lip shadow (inner sand = the exact area scored as SAND)
+  const bunker = golfScreenEllipse(hole.bunkerX, hole.bunkerY, hole.bunkerR, w, h);
   ctx.fillStyle = '#D97706';
   ctx.beginPath();
-  ctx.ellipse(bkx, bky - 2, hole.bunkerR * w, hole.bunkerR * h * 0.9, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(bunker.cx, bunker.cy - 2, bunker.rx * 1.1, bunker.ry * 1.1, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#FEF08A';
   ctx.beginPath();
-  ctx.ellipse(bkx + 1, bky + 2, hole.bunkerR * w * 0.94, hole.bunkerR * h * 0.82, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(bunker.cx, bunker.cy, bunker.rx, bunker.ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Accent pine trees on the far back rim of the island!
-  drawLayeredPine(ctx, px - greenR * 1.15, py - greenR * 0.55, 0.72);
-  drawLayeredPine(ctx, px + greenR * 1.12, py - greenR * 0.42, 0.65);
+  drawLayeredPine(ctx, px - green.rx * 1.12, py - green.ry * 0.62, 0.72);
+  drawLayeredPine(ctx, px + green.rx * 1.1, py - green.ry * 0.5, 0.65);
 
   // Elevated resort tee box
   ctx.fillStyle = '#FDE68A';
@@ -882,6 +948,30 @@ export function renderGolf(
     const color = String(g.color);
 
     if (!g.shotTaken) {
+      // The club copies the player's phone: hanging at address, back over the shoulder, through the
+      // ball. Touch players and bots get a club at address with a slow waggle.
+      const clubLen = Math.max(52, h * 0.15);
+      const clubPose = heldPose(String(g.playerId), {
+        axis: axisFromAngles(Math.sin(time * 1.7 + bx) * 0.12, -1.25),
+        face: [0, 0.3, -1],
+      });
+      const atAddress = projectFromBehind([0, -0.95, 0.31]);
+      const gripX = bx - atAddress.x * clubLen - clubLen * 0.16;
+      const gripY = by - atAddress.y * clubLen;
+      drawClub(ctx, gripX, gripY, clubPose, clubLen, color, {
+        trailKey: clubPose.live ? `club:${String(g.playerId)}` : undefined,
+      });
+      // Gloved hands on the grip, so it reads as held rather than floating.
+      ctx.save();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(gripX, gripY, clubLen * 0.085, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
       const ang = Number(g.aimAngle || 0);
       const pwr = Number(g.power || 0.65);
       const len = 55 + pwr * 95;
@@ -890,8 +980,10 @@ export function renderGolf(
       ctx.lineWidth = 3;
       ctx.setLineDash([6, 5]);
       ctx.beginPath();
+      // The arrow follows the line the ball will really fly (normalized space stretched to this screen).
+      const tip = golfAimOffset(ang, len, w, h);
       ctx.moveTo(bx, by);
-      ctx.lineTo(bx + Math.sin(ang) * len, by - Math.cos(ang) * len);
+      ctx.lineTo(bx + tip.dx, by + tip.dy);
       ctx.stroke();
       ctx.restore();
     }
@@ -1077,6 +1169,22 @@ export function renderHomeRun(
       meta,
       highlight: Number(b.swingAnim) > 0,
       badge: String(b.lastCallout || '') || undefined,
+    });
+
+    // The bat copies the player's phone live. Touch players and bots get a stance with a slow
+    // waggle, and a full sweep when the server says they swung.
+    const swingLeft = Number(b.swingAnim) || 0;
+    let cannedAxis = axisFromAngles(-side * 0.5 + Math.sin(time * 2.3 + idx * 1.7) * 0.1, 1.12 + Math.sin(time * 1.6 + idx) * 0.05);
+    let cannedSpeed = 0;
+    if (swingLeft > 0) {
+      const u = 1 - Math.min(1, swingLeft / 0.4);
+      cannedAxis = axisFromAngles(-side * (2.0 - u * 4.1), 0.5 - Math.sin(u * Math.PI) * 0.42);
+      cannedSpeed = 900;
+    }
+    const batPose = heldPose(String(b.playerId), { axis: cannedAxis, speed: cannedSpeed });
+    drawBat(ctx, bx - side * 30, by - 6, batPose, Math.max(58, h * 0.15), String(b.color), {
+      glow: inZone && !b.ballFlight,
+      trailKey: `bat:${String(b.playerId)}`,
     });
 
     const flight = b.ballFlight as { x: number; y: number; isHr: boolean } | null;

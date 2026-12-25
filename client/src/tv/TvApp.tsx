@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CUPS } from '@shared/cups';
 import { CATEGORY_LABELS, GAME_MAP, GAMES } from '@shared/games';
+import { GAME_INSTRUCTIONS } from '@shared/instructions';
 import type {
   GameCategory,
   GameId,
@@ -51,6 +52,7 @@ import { audioEngine } from './audio';
 import { BoardView } from './BoardView';
 import { PodiumView } from './PodiumView';
 import { GameCanvas } from './renderers/GameCanvas';
+import { ingestPose, setPoseNetworkDelay } from './livePose';
 
 /** Rich Nintendo box-art poster gradients for all 20 games */
 const GAME_POSTER_BG: Record<GameId, string> = {
@@ -74,6 +76,7 @@ const GAME_POSTER_BG: Record<GameId, string> = {
   giftstack: 'linear-gradient(145deg, #10B981 0%, #059669 52%, #BE123C 100%)',
   chimney: 'linear-gradient(145deg, #312E81 0%, #1E3A8A 55%, #0F766E 100%)',
   cookie: 'linear-gradient(145deg, #D97706 0%, #92400E 58%, #451A03 100%)',
+  kart: 'linear-gradient(145deg, #0D9488 0%, #4338CA 55%, #BE185D 100%)',
 };
 
 const CUP_POSTER_BG: Record<string, string> = {
@@ -81,6 +84,140 @@ const CUP_POSTER_BG: Record<string, string> = {
   wii_sports_open: 'linear-gradient(135deg, rgba(14,165,233,0.92) 0%, rgba(37,99,235,0.9) 55%, rgba(15,118,110,0.92) 100%)',
   party_mayhem: 'linear-gradient(135deg, rgba(249,115,22,0.94) 0%, rgba(234,88,12,0.9) 52%, rgba(190,18,60,0.92) 100%)',
   ultimate_mix: 'linear-gradient(135deg, rgba(139,92,246,0.94) 0%, rgba(126,34,206,0.9) 55%, rgba(219,39,119,0.92) 100%)',
+};
+
+/**
+ * The how-to-play card shown before every game. The rules are on the TV; each phone shows the exact
+ * controls for that phone. It counts down, and starts early once every connected player taps Ready.
+ * On small screens (a phone or tablet acting as the TV) it takes the whole screen and scrolls.
+ */
+const GameIntroPoster: React.FC<{
+  room: RoomSnapshot;
+  gameSnap: GameSnapshot;
+  onStartNow: () => void;
+  onExit: () => void;
+}> = ({ room, gameSnap, onStartNow, onExit }) => {
+  const def = GAME_MAP[gameSnap.gameId];
+  const info = GAME_INSTRUCTIONS[gameSnap.gameId];
+  const ready = new Set(gameSnap.readyPlayers ?? []);
+  const humans = room.players.filter((p) => !p.isBot && p.id in gameSnap.scores);
+  const waitingOn = humans.filter((p) => p.connected && !ready.has(p.id));
+  const everyoneReady = humans.some((p) => p.connected) && waitingOn.length === 0;
+  const total = Math.max(0.1, gameSnap.introTotal ?? gameSnap.introRemaining);
+  const progress = Math.max(0, Math.min(1, gameSnap.introRemaining / total));
+
+  return (
+    <div
+      data-testid="tv-game-intro"
+      className="fixed inset-0 z-40 console:absolute console:z-30 flex items-start console:items-center justify-center bg-slate-950/85 backdrop-blur-md console:rounded-3xl p-3 console:p-6 overflow-y-auto overscroll-contain"
+    >
+      <div className="max-w-3xl w-full my-auto rounded-[1.75rem] console:rounded-[2rem] p-4 console:p-7 glass-dark text-white shadow-2xl animate-pop-in">
+        <div className="flex items-center gap-3 console:gap-5 text-left">
+          <div
+            className="w-16 h-16 console:w-24 console:h-24 rounded-2xl console:rounded-3xl flex items-center justify-center shadow-2xl border-2 border-white/55 shrink-0"
+            style={{ background: GAME_POSTER_BG[gameSnap.gameId] }}
+          >
+            <GameEmblem gameId={gameSnap.gameId} size={56} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] console:text-sm font-black uppercase tracking-[0.2em] text-amber-300">
+              How to play
+            </div>
+            <h2 className="font-arcade text-2xl console:text-4xl tracking-wide game-stroke-lg leading-tight">
+              {def?.title}
+            </h2>
+            <p data-testid="tv-intro-goal" className="text-amber-100 font-display font-bold text-sm console:text-lg mt-1 leading-snug">
+              {info.goal}
+            </p>
+          </div>
+        </div>
+
+        <div
+          data-testid="tv-intro-tips"
+          className="mt-4 text-left space-y-2 console:space-y-2.5 bg-white/10 rounded-2xl p-3.5 console:p-5 border-2 border-white/15"
+        >
+          {def?.howToPlay.map((tip, i) => (
+            <div key={i} className="flex items-start gap-3 text-sm console:text-lg font-bold leading-snug">
+              <span className="w-6 h-6 console:w-7 console:h-7 rounded-full btn-3d-gold !transform-none !shadow font-display font-bold text-xs flex items-center justify-center shrink-0">
+                {i + 1}
+              </span>
+              <span>{tip}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 flex items-start gap-3 text-left bg-sky-500/15 border-2 border-sky-300/30 rounded-2xl p-3.5 console:px-5 console:py-4">
+          <Smartphone className="w-6 h-6 console:w-7 console:h-7 text-sky-300 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm console:text-lg leading-snug">{def?.controlsSummary}</div>
+            <div className="text-xs console:text-sm font-semibold opacity-80 mt-0.5">
+              Your phone shows your exact controls. Tap <span className="text-amber-300 font-black">I&rsquo;m Ready!</span>{' '}
+              when you have read them.
+            </div>
+          </div>
+        </div>
+
+        {humans.length > 0 && (
+          <div data-testid="tv-intro-ready-row" className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            {humans.map((p) => {
+              const isReady = ready.has(p.id);
+              return (
+                <div
+                  key={p.id}
+                  data-testid={`tv-intro-player-${isReady ? 'ready' : 'waiting'}`}
+                  className={`flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full border-2 text-xs console:text-sm font-black transition-colors ${
+                    isReady
+                      ? 'bg-emerald-500/30 border-emerald-300 text-white'
+                      : p.connected
+                      ? 'bg-black/30 border-white/25 text-white/80'
+                      : 'bg-black/20 border-white/10 text-white/40'
+                  }`}
+                >
+                  <PlayerAvatar avatarId={p.avatarId} hatId={p.hatId} color={p.color} size={26} />
+                  <span className="max-w-[96px] truncate">{p.name}</span>
+                  {isReady ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                  ) : (
+                    <span className="opacity-70">{p.connected ? '…' : 'away'}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          <div className="relative overflow-hidden px-5 console:px-6 py-2.5 console:py-3 rounded-2xl btn-3d-gold !transform-none font-display font-bold text-lg console:text-2xl">
+            <span data-testid="tv-intro-countdown" className="relative z-10">
+              {everyoneReady
+                ? 'Everyone’s ready!'
+                : `Starting in ${Math.max(1, Math.ceil(gameSnap.introRemaining))}…`}
+            </span>
+            <span
+              className="absolute left-0 bottom-0 h-1.5 bg-slate-950/35 transition-[width] duration-200 ease-linear"
+              style={{ width: `${progress * 100}%` }}
+            />
+          </div>
+          <button
+            data-testid="tv-intro-start-btn"
+            onClick={onStartNow}
+            className="tactile-btn px-5 py-2.5 console:py-3 rounded-2xl bg-white/15 hover:bg-white/25 border-2 border-white/25 font-black text-sm console:text-base"
+          >
+            Start now →
+          </button>
+          <button
+            data-testid="tv-intro-back-btn"
+            onClick={onExit}
+            title="Exit to Lobby"
+            className="tactile-btn px-4 py-2.5 console:py-3 rounded-2xl bg-white/5 hover:bg-white/15 border-2 border-white/15 font-bold text-sm console:text-base flex items-center gap-1.5 opacity-85"
+          >
+            <Home className="w-4 h-4" />
+            <span>Lobby</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export const TvApp: React.FC = () => {
@@ -155,16 +292,25 @@ export const TvApp: React.FC = () => {
       }, 1800);
     };
 
-    const onReconnect = () => {
-      const savedCode = sessionStorage.getItem('playcast_tv_room') || undefined;
-      if (savedCode) {
-        socket.emit('host:create_room', { preferredCode: savedCode, originUrl: window.location.origin });
+    // Every time the connection (re)opens, claim the room again. This also covers a first connect
+    // that only succeeds after the original request has timed out (slow start, flaky Wi-Fi).
+    const onReconnect = () => createOrAttach();
+
+    // Live phone poses go straight to the canvas renderers (no React state: they arrive up to 60
+    // times a second per player and only the next animation frame needs them).
+    const onPose = (raw: unknown) => {
+      const msg = raw as { id?: unknown; p?: unknown } | null;
+      if (msg && typeof msg.id === 'string') {
+        // Slower connection, longer look-ahead, so the picture stays in step with the hand.
+        setPoseNetworkDelay(socket.rttMs);
+        ingestPose(msg.id, msg.p);
       }
     };
 
     socket.on('room:state', onRoomState);
     socket.on('game:state', onGameState);
     socket.on('lobby:reaction', onReaction);
+    socket.on('game:pose', onPose);
     socket.on('connect', onReconnect);
 
     createOrAttach();
@@ -177,6 +323,7 @@ export const TvApp: React.FC = () => {
       socket.off('room:state', onRoomState);
       socket.off('game:state', onGameState);
       socket.off('lobby:reaction', onReaction);
+      socket.off('game:pose', onPose);
       window.removeEventListener('pointerdown', unlockAudio);
       audioEngine.stopLobbyBgm();
     };
@@ -200,10 +347,22 @@ export const TvApp: React.FC = () => {
     }
   }, [room?.phase, room?.muted]);
 
-  const showError = (msg: string) => {
-    setErrorToast(msg);
-    setTimeout(() => setErrorToast(''), 3500);
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearError = () => {
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    errorTimerRef.current = null;
+    setErrorToast('');
   };
+  const showError = (msg: string) => {
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    setErrorToast(msg);
+    errorTimerRef.current = setTimeout(clearError, 3500);
+  };
+  // A message about the last screen has no business hanging over the next one.
+  const phaseForToast = room?.phase;
+  useEffect(() => {
+    clearError();
+  }, [phaseForToast]);
 
   const emitControl = (event: string, payload?: Record<string, unknown>) => {
     audioEngine.unlock();
@@ -233,7 +392,7 @@ export const TvApp: React.FC = () => {
 
   if (!room) {
     return (
-      <div className={`h-screen w-screen flex items-center justify-center ${themeClass}`}>
+      <div className={`h-viewport w-screen flex items-center justify-center ${themeClass}`}>
         <AmbientBackdrop theme="christmas" />
         <div className="relative z-10 text-center flex flex-col items-center gap-4">
           <div className="animate-bounce-soft">
@@ -252,14 +411,20 @@ export const TvApp: React.FC = () => {
   const emptySeats = Math.max(0, 8 - room.players.length);
 
   return (
-    <div className={`relative h-screen w-screen overflow-hidden flex flex-col ${themeClass}`}>
+    <div className={`relative h-viewport w-screen overflow-hidden flex flex-col ${themeClass}`}>
       <AmbientBackdrop theme={theme} showLights={room.phase === 'lobby'} />
 
       {/* Error Toast */}
       {errorToast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-2xl btn-3d-primary !transform-none font-display font-bold text-base shadow-2xl animate-pop-in">
+        <button
+          type="button"
+          data-testid="tv-error-toast"
+          onClick={clearError}
+          title="Tap to dismiss"
+          className="fixed top-3 sm:top-5 inset-x-3 mx-auto w-fit max-w-lg z-[60] px-5 sm:px-6 py-3 rounded-2xl btn-3d-primary !transform-none font-display font-bold text-sm sm:text-base text-center shadow-2xl animate-pop-in"
+        >
           {errorToast}
-        </div>
+        </button>
       )}
 
       {/* Floating Vector Lobby Toy Reactions from Phones */}
@@ -285,8 +450,15 @@ export const TvApp: React.FC = () => {
 
       {/* Any-Screen Setup & Casting Guide Modal */}
       {showTvGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-6">
-          <div className="max-w-2xl w-full rounded-[2rem] p-7 glass-dark text-white animate-pop-in space-y-5">
+        <div
+          data-testid="tv-guide-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-3 sm:p-6"
+          onClick={() => setShowTvGuide(false)}
+        >
+          <div
+            className="max-w-2xl w-full max-h-full overflow-y-auto overscroll-contain rounded-[2rem] p-5 sm:p-7 glass-dark text-white animate-pop-in space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3.5">
                 <div className="w-13 h-13 p-2.5 rounded-2xl btn-3d-sky !transform-none flex items-center justify-center">
@@ -360,9 +532,12 @@ export const TvApp: React.FC = () => {
       {/* PHASE 1: TRUE VIDEO-GAME CONSOLE LOBBY              */}
       {/* =================================================== */}
       {room.phase === 'lobby' && (
-        <div className="relative z-10 flex-1 flex flex-col px-5 pt-4 pb-4 gap-3.5 min-h-0">
+        <div
+          data-testid="tv-lobby"
+          className="relative z-10 flex-1 flex flex-col px-3 sm:px-5 pt-4 pb-6 console:pb-4 gap-3.5 min-h-0 overflow-y-auto overscroll-contain console:overflow-hidden"
+        >
           {/* Floating Arcade Header (No corporate full-width SaaS navbar box!) */}
-          <header className="flex flex-wrap items-center justify-between gap-3">
+          <header className="shrink-0 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5">
               <div className="animate-wiggle-soft">
                 <BrandCrest theme={theme} size={56} />
@@ -459,24 +634,27 @@ export const TvApp: React.FC = () => {
                 <span>Any Screen</span>
               </button>
 
-              <button
-                data-testid="fullscreen-btn"
-                onClick={toggleFullscreen}
-                className={`tactile-btn p-2.5 rounded-2xl ${glass}`}
-                aria-label="Toggle Fullscreen"
-                title="Fullscreen Mode"
-              >
-                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
+              {/* iPhones cannot put a web page in fullscreen: no button there rather than one that does nothing. */}
+              {document.fullscreenEnabled && (
+                <button
+                  data-testid="fullscreen-btn"
+                  onClick={toggleFullscreen}
+                  className={`tactile-btn p-2.5 rounded-2xl ${glass}`}
+                  aria-label="Toggle Fullscreen"
+                  title="Fullscreen Mode"
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+              )}
             </div>
           </header>
 
           {/* Main 2-Column Game Stage (Responsive for TV, Laptop, iPad, and Half-Screen!) */}
-          <div className="flex-1 grid grid-cols-12 gap-4 min-h-0">
+          <div className="shrink-0 console:shrink console:flex-1 grid grid-cols-12 gap-4 console:min-h-0">
             {/* LEFT COLUMN: Arcade Join Ticket + Live Character Stage */}
-            <div className="col-span-12 md:col-span-5 lg:col-span-4 flex flex-col gap-3.5 min-h-0">
+            <div className="col-span-12 md:col-span-5 lg:col-span-4 flex flex-col gap-3.5 console:min-h-0">
               {/* Glowing Nintendo Arcade Join Ticket */}
-              <div className={`rounded-[2rem] p-4 flex items-center gap-4 relative overflow-hidden ${glass}`}>
+              <div className={`shrink-0 rounded-[2rem] p-4 flex items-center gap-4 relative overflow-hidden ${glass}`}>
                 <div className="qr-bezel p-2 rounded-2xl shrink-0">
                   {qrDataUrl ? (
                     <img src={qrDataUrl} alt="Scan to join PLAYCAST" className="w-28 h-28 xl:w-36 xl:h-36 rounded-xl block" />
@@ -507,7 +685,7 @@ export const TvApp: React.FC = () => {
                   </div>
 
                   <div
-                    className={`text-[11px] truncate px-2.5 py-1 rounded-xl font-extrabold border ${
+                    className={`text-[11px] leading-tight break-all px-2.5 py-1 rounded-xl font-extrabold border ${
                       isLight
                         ? 'bg-sky-100/90 border-sky-300 text-sky-900'
                         : 'bg-black/35 border-white/15 text-amber-200'
@@ -520,7 +698,10 @@ export const TvApp: React.FC = () => {
               </div>
 
               {/* LIVE CHARACTER STAGE (Replaces boring SaaS Open-Seat Table!) */}
-              <div className={`flex-1 rounded-[2rem] p-4 flex flex-col justify-between min-h-0 relative overflow-hidden ${glass}`}>
+              <div
+                data-testid="tv-players-card"
+                className={`console:flex-1 rounded-[2rem] p-4 flex flex-col justify-between gap-2 console:min-h-0 relative overflow-hidden ${glass}`}
+              >
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
                     <div className="w-8 h-8 rounded-xl btn-3d-sky !transform-none !shadow flex items-center justify-center">
@@ -544,7 +725,7 @@ export const TvApp: React.FC = () => {
 
                 {/* Stage Floor Area: Joined Players Stand & Bounce Proudly! */}
                 {room.players.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center px-3 gap-3">
+                  <div className="console:flex-1 flex flex-col items-center justify-center text-center px-3 py-3 gap-3">
                     <div className="flex items-center -space-x-3 animate-bounce-soft">
                       <PlayerAvatar avatarId="joy" hatId="santa" color="#E63946" size={58} />
                       <PlayerAvatar avatarId="frosty" hatId="antlers" color="#2563EB" size={64} />
@@ -568,7 +749,7 @@ export const TvApp: React.FC = () => {
                     </button>
                   </div>
                 ) : (
-                  <div className="flex-1 overflow-y-auto pr-1 grid grid-cols-2 gap-2.5 content-start py-1">
+                  <div className="console:flex-1 console:overflow-y-auto pr-1 grid grid-cols-2 gap-2.5 content-start py-1">
                     {room.players.map((p) => (
                       <div
                         key={p.id}
@@ -635,13 +816,17 @@ export const TvApp: React.FC = () => {
             </div>
 
             {/* RIGHT COLUMN: Full-Color Nintendo Game Select Stage */}
-            <div className={`col-span-12 md:col-span-7 lg:col-span-8 rounded-[2rem] p-4 xl:p-5 flex flex-col min-h-0 ${glass}`}>
+            <div
+              data-testid="tv-game-select"
+              className={`col-span-12 md:col-span-7 lg:col-span-8 rounded-[2rem] p-3 sm:p-4 xl:p-5 flex flex-col console:min-h-0 ${glass}`}
+            >
               {/* Big Chunky Game Mode Tabs */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <button
+                    data-testid="lobby-tab-modes"
                     onClick={() => setLobbyTab('modes')}
-                    className={`tactile-btn flex items-center gap-2 px-5 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
+                    className={`tactile-btn flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-5 py-2.5 rounded-2xl font-display font-bold text-sm whitespace-nowrap transition ${
                       lobbyTab === 'modes'
                         ? 'btn-3d-primary text-white'
                         : isLight
@@ -649,12 +834,14 @@ export const TvApp: React.FC = () => {
                         : 'bg-white/12 border-2 border-white/20 text-white/85'
                     }`}
                   >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Christmas &amp; Party Modes</span>
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span className="sm:hidden">Party Modes</span>
+                    <span className="hidden sm:inline">Christmas &amp; Party Modes</span>
                   </button>
                   <button
+                    data-testid="lobby-tab-games"
                     onClick={() => setLobbyTab('games')}
-                    className={`tactile-btn flex items-center gap-2 px-5 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
+                    className={`tactile-btn flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-5 py-2.5 rounded-2xl font-display font-bold text-sm whitespace-nowrap transition ${
                       lobbyTab === 'games'
                         ? 'btn-3d-sky text-white'
                         : isLight
@@ -662,8 +849,9 @@ export const TvApp: React.FC = () => {
                         : 'bg-white/12 border-2 border-white/20 text-white/85'
                     }`}
                   >
-                    <Gamepad2 className="w-4 h-4" />
-                    <span>All 20 Games Library</span>
+                    <Gamepad2 className="w-4 h-4 shrink-0" />
+                    <span className="sm:hidden">All 20 Games</span>
+                    <span className="hidden sm:inline">All 20 Games Library</span>
                   </button>
                 </div>
 
@@ -681,7 +869,7 @@ export const TvApp: React.FC = () => {
 
               {/* TAB 1: FEATURED STUDIO-ILLUSTRATED PARTY MODES */}
               {lobbyTab === 'modes' && (
-                <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-3.5">
+                <div className="console:flex-1 console:overflow-y-auto console:pr-1 flex flex-col gap-3.5">
                   {/* Hero Cover-Art Poster: North Pole Star Trail */}
                   <div className="relative shrink-0 overflow-hidden rounded-[1.75rem] p-5 xl:p-6 text-white shadow-2xl flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-[3px] border-amber-200/80">
                     {/* Genuine Pixar/Nintendo Studio Key Art */}
@@ -821,7 +1009,7 @@ export const TvApp: React.FC = () => {
 
               {/* TAB 2: ALL 20 COLORFUL GAME CARTRIDGE POSTERS */}
               {lobbyTab === 'games' && (
-                <div className="flex-1 flex flex-col min-h-0">
+                <div className="console:flex-1 flex flex-col console:min-h-0">
                   {/* Chunky Category Filter Pills */}
                   <div className="flex flex-wrap gap-2 mb-3">
                     <button
@@ -856,7 +1044,10 @@ export const TvApp: React.FC = () => {
                   </div>
 
                   {/* Vivid Full-Color 20-Game Cartridge Grid */}
-                  <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 auto-rows-max gap-3 overflow-y-auto pr-1 flex-1 content-start pb-2">
+                  <div
+                    data-testid="tv-game-grid"
+                    className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 auto-rows-max gap-3 console:overflow-y-auto console:pr-1 console:flex-1 content-start pb-2"
+                  >
                     {filteredGames.map((g) => (
                       <button
                         key={g.id}
@@ -1039,49 +1230,7 @@ export const TvApp: React.FC = () => {
           <div className="relative flex-1 min-h-0">
             <GameCanvas snapshot={gameSnap} players={room.players} />
 
-            {room.phase === 'game_intro' && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-md rounded-3xl p-6">
-                <div className="max-w-2xl w-full rounded-[2rem] p-8 glass-dark text-white text-center shadow-2xl animate-pop-in">
-                  <div className="flex justify-center mb-3">
-                    <div
-                      className="w-24 h-24 rounded-3xl flex items-center justify-center shadow-2xl border-2 border-white/55"
-                      style={{ background: GAME_POSTER_BG[gameSnap.gameId] }}
-                    >
-                      <GameEmblem gameId={gameSnap.gameId} size={74} />
-                    </div>
-                  </div>
-                  <h2 className="font-arcade text-4xl tracking-wide game-stroke-lg">
-                    {GAME_MAP[gameSnap.gameId]?.title}
-                  </h2>
-                  <p className="text-amber-300 font-display font-bold text-lg mt-1">
-                    {GAME_MAP[gameSnap.gameId]?.subtitle}
-                  </p>
-
-                  <div className="mt-5 text-left space-y-2.5 bg-white/10 rounded-2xl p-5 border-2 border-white/15">
-                    {GAME_MAP[gameSnap.gameId]?.howToPlay.map((tip, i) => (
-                      <div key={i} className="flex items-start gap-3 text-base font-bold">
-                        <span className="w-7 h-7 rounded-full btn-3d-gold !transform-none !shadow font-display font-bold text-xs flex items-center justify-center shrink-0">
-                          {i + 1}
-                        </span>
-                        <span>{tip}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-6 flex items-center justify-center gap-4">
-                    <div className="px-6 py-3 rounded-2xl btn-3d-gold !transform-none font-display font-bold text-2xl">
-                      Starting in {Math.max(1, Math.ceil(gameSnap.introRemaining))}…
-                    </div>
-                    <button
-                      onClick={() => emitControl('control:skip_intro')}
-                      className="tactile-btn px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 border-2 border-white/25 font-black text-sm"
-                    >
-                      Skip →
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            {room.phase === 'game_intro' && <GameIntroPoster room={room} gameSnap={gameSnap} onStartNow={() => emitControl('control:skip_intro')} onExit={() => emitControl('control:return_lobby')} />}
           </div>
         </div>
       )}
@@ -1096,6 +1245,7 @@ export const TvApp: React.FC = () => {
           gameResults={room.lastGameResults}
           modeResults={room.modeResults}
           cup={room.cup}
+          board={room.board}
           onContinue={() => emitControl('control:continue')}
           onReplay={() => emitControl('control:replay')}
           onEndShuffle={() => emitControl('control:end_shuffle')}

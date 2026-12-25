@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GAME_MAP } from '@shared/games';
+import { GAME_INSTRUCTIONS } from '@shared/instructions';
 import type { GameSnapshot, PlayerInputPacket, PlayerProfile } from '@shared/types';
-import { Crosshair, Flame, Hand, Music2, ShieldAlert, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
+import { Check, Crosshair, Flame, Hand, Music2, ShieldAlert, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
 import { GameEmblem } from '../../components/GameArtwork';
+import { getSocket } from '../../lib/socket';
+import { ControlModePill, HowToPlaySteps, type ControlMode } from '../HowToPlay';
 import type { SwingProfile, SwingResult } from '../motionEngine';
 import { useMotionController, vibrate } from '../useMotion';
 import { VirtualJoystick } from './VirtualJoystick';
@@ -50,13 +53,28 @@ const MOTION_FIRST_LAYOUTS = new Set([
   'chimney',
 ]);
 
+/**
+ * A player who picked touch controls keeps them for the following games too (until they switch back),
+ * instead of having to find the button again every round.
+ */
+let prefersTouch = false;
+
 export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, snapshot, sendInput }) => {
   const def = GAME_MAP[snapshot.gameId];
   const layout = def.controllerLayout;
   const isMotionFirst = MOTION_FIRST_LAYOUTS.has(layout);
 
-  // Motion-first by default for all Wii Sports & motion games! Users without sensors can toggle touch fallback.
-  const [touchFallback, setTouchFallback] = useState(false);
+  // Motion-first by default for all Wii Sports & motion games. `touchChoice` is the player's own pick
+  // from the Touch Backup button; while it is null the pad decides by itself (see `touchFallback` below).
+  const [touchChoice, setTouchChoiceState] = useState<boolean | null>(prefersTouch ? true : null);
+  const setTouchChoice = (next: boolean | null) => {
+    prefersTouch = next === true;
+    setTouchChoiceState(next);
+  };
+  const [sensorsSilent, setSensorsSilent] = useState(false);
+  // "Ready" on the how-to-play screen: shown at once on this phone, confirmed by the server snapshot.
+  const [readyTapped, setReadyTapped] = useState(false);
+  const touchFallbackRef = useRef(false);
   const [holdingGrip, setHoldingGrip] = useState(false);
   const holdingGripRef = useRef(false);
   holdingGripRef.current = holdingGrip;
@@ -85,33 +103,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const [memFlash, setMemFlash] = useState<number | null>(null);
 
   useEffect(() => {
-    setTouchFallback(false);
+    setTouchChoiceState(prefersTouch ? true : null);
     setHoldingGrip(false);
     setLastSwingFeedback('');
+    setReadyTapped(false);
   }, [snapshot.gameId]);
-
-  useEffect(() => {
-    if ((layout !== 'golf' || !touchFallback) && !drawingBow) return;
-    const id = setInterval(() => {
-      if (drawingBow) {
-        setBowTension((t) => Math.min(1, Number((t + 0.06).toFixed(2))));
-      }
-      if (layout === 'golf' && touchFallback) {
-        setGolfPower((prev) => {
-          let next = prev + golfDirRef.current * 0.045;
-          if (next >= 1.0) {
-            next = 1.0;
-            golfDirRef.current = -1;
-          } else if (next <= 0.34) {
-            next = 0.34;
-            golfDirRef.current = 1;
-          }
-          return Number(next.toFixed(2));
-        });
-      }
-    }, 55);
-    return () => clearInterval(id);
-  }, [layout, drawingBow, touchFallback]);
 
   const showSwingFlash = (msg: string) => {
     setLastSwingFeedback(msg);
@@ -122,6 +118,10 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const motionProfile: SwingProfile = LAYOUT_TO_PROFILE[layout] ?? 'generic';
 
   const handleFusedSwing = (res: SwingResult) => {
+    // Touch Backup really is touch only: a bump of the phone must not swing, draw or drop anything.
+    if (touchFallbackRef.current) return;
+    // Sensors already run on the how-to-play screen (to know which controls to explain); nothing fires yet.
+    if (snapshot.phase !== 'playing') return;
     if (layout === 'bowling') {
       // STRICT WII B-TRIGGER GRIP GATE: NEVER throw unless the player is actively holding the ball!
       if (!holdingGripRef.current) return;
@@ -176,10 +176,17 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   };
 
   const motion = useMotionController({
-    enabled: wantsMotion && snapshot.phase === 'playing',
+    enabled: wantsMotion && snapshot.phase !== 'finished',
     profile: motionProfile,
     onSwing: handleFusedSwing,
+    // Live pose for the TV: the bat / racket / club on the big screen copies this phone in real time.
+    // Touch players are drawn with the game's own animation instead (their phone may be on the sofa).
+    onPose: (packet) => {
+      if (touchFallbackRef.current) return;
+      getSocket().emit('game:pose', { p: packet });
+    },
     onTilt: (tilt) => {
+      if (snapshot.phase !== 'playing') return;
       if (layout === 'bowling' && !touchFallback) {
         // Aim freely while NOT holding ball (holding locks your starting lane board just like Wii Bowling!)
         if (!holdingGripRef.current) {
@@ -197,23 +204,88 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           setGolfAngle(Number(nextAng.toFixed(2)));
           sendInput({ type: 'aim', angle: nextAng, power: 0.72 });
         }
-      } else if ((layout === 'steer' || layout === 'chimney') && !touchSteeringRef.current) {
+      } else if ((layout === 'steer' || layout === 'chimney') && !touchFallback && !touchSteeringRef.current) {
         setSteerVal(tilt.steerX);
         sendInput({ type: 'steer', x: tilt.steerX });
       } else if (layout === 'archery' && archeryGyroOn) {
         const nx = Math.max(-0.92, Math.min(0.92, tilt.steerX * 0.92));
-        const ny = Math.max(-0.82, Math.min(0.82, tilt.aimY * 0.82));
+        // Tip the phone up to aim up (screen Y grows downwards).
+        const ny = Math.max(-0.82, Math.min(0.82, -tilt.aimY * 0.82));
         setArcheryAim({ x: nx, y: ny });
         sendInput({ type: 'aim', x: nx, y: ny, drawing: drawingBow, tension: bowTension });
       }
     },
   });
 
+  // Motion needs both permission and real sensor data. A laptop, a phone without a gyroscope, or an
+  // iPhone where motion has not been allowed yet gets working touch controls straight away instead of
+  // a motion screen that does nothing.
+  const motionReady = motion.status === 'enabled' && (motion.sensorAlive || !sensorsSilent);
+  const touchFallback = touchChoice ?? !motionReady;
+  touchFallbackRef.current = touchFallback;
+  const setTouchFallback = (update: (current: boolean) => boolean) => setTouchChoice(update(touchFallback));
+
+  useEffect(() => {
+    if (motion.sensorAlive) {
+      setSensorsSilent(false);
+      return;
+    }
+    if (!wantsMotion || snapshot.phase === 'finished' || motion.status !== 'enabled') return;
+    // Permission is fine but nothing is arriving: give the sensors a moment, then fall back to touch.
+    const id = setTimeout(() => setSensorsSilent(true), 1400);
+    return () => clearTimeout(id);
+  }, [motion.sensorAlive, motion.status, snapshot.phase, wantsMotion]);
+
   useEffect(() => {
     if (snapshot.phase === 'playing' && wantsMotion) {
-      motion.recenter();
+      // However the phone is being held when the game starts counts as "straight ahead".
+      motion.autoRecenter();
     }
   }, [snapshot.phase, snapshot.gameId]);
+
+  // A new game: whichever way the player faces while reading the how-to-play screen is "toward the
+  // TV" for the live picture of their phone. (Tapping Ready takes it again, more reliably.)
+  useEffect(() => {
+    motion.zeroHeading();
+  }, [snapshot.gameId]);
+
+  // A grip that is still held when the controls change (touch toggle, game over) must not stay armed.
+  useEffect(() => {
+    if (touchFallback || snapshot.phase !== 'playing') {
+      motion.cancelHold();
+      setHoldingGrip(false);
+    }
+  }, [touchFallback, snapshot.phase]);
+
+  // Each golf hole starts aimed straight at the flag on the TV, so the phone starts there too.
+  const golfHole = layout === 'golf' ? Number(snapshot.state.hole ?? 0) : 0;
+  useEffect(() => {
+    if (layout === 'golf') setGolfAngle(0);
+  }, [layout, golfHole]);
+
+  useEffect(() => {
+    if ((layout !== 'golf' || !touchFallback) && !drawingBow) return;
+    const id = setInterval(() => {
+      if (drawingBow) {
+        setBowTension((t) => Math.min(1, Number((t + 0.06).toFixed(2))));
+      }
+      if (layout === 'golf' && touchFallback) {
+        setGolfPower((prev) => {
+          let next = prev + golfDirRef.current * 0.045;
+          if (next >= 1.0) {
+            next = 1.0;
+            golfDirRef.current = -1;
+          } else if (next <= 0.34) {
+            next = 0.34;
+            golfDirRef.current = 1;
+          }
+          return Number(next.toFixed(2));
+        });
+      }
+    }, 55);
+    return () => clearInterval(id);
+  }, [layout, drawingBow, touchFallback]);
+
 
   const renderMotionFooter = () => (
     <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-bold">
@@ -228,21 +300,42 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             <Smartphone className="w-3.5 h-3.5" />
             <span>Enable Motion</span>
           </button>
-        ) : (
-          <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center gap-1.5">
+        ) : motion.status === 'enabled' && motion.sensorAlive ? (
+          <span
+            data-testid="motion-status-chip"
+            className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center gap-1.5"
+          >
             <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-            <span>{motion.sensorAlive ? 'Wii Motion Live' : 'Motion Ready'}</span>
+            <span>Wii Motion Live</span>
+          </span>
+        ) : (
+          <span
+            data-testid="motion-status-chip"
+            className="px-2.5 py-1.5 rounded-xl bg-white/8 border border-white/15 text-white/75 flex items-center gap-1.5"
+          >
+            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span>
+              {motion.status === 'denied'
+                ? 'Motion blocked · touch on'
+                : motion.status === 'needs_https'
+                ? 'Motion needs HTTPS · touch on'
+                : motion.status === 'enabled' && !sensorsSilent
+                ? 'Finding motion sensor…'
+                : 'No motion sensor · touch on'}
+            </span>
           </span>
         )}
-        <button
-          type="button"
-          data-testid="recenter-inline-btn"
-          onClick={motion.recenter}
-          className="tactile-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center gap-1"
-        >
-          <Crosshair className="w-3 h-3 text-sky-300" />
-          <span>Zero</span>
-        </button>
+        {motion.status === 'enabled' && motion.sensorAlive && (
+          <button
+            type="button"
+            data-testid="recenter-inline-btn"
+            onClick={motion.recenter}
+            className="tactile-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 flex items-center gap-1"
+          >
+            <Crosshair className="w-3 h-3 text-sky-300" />
+            <span>Zero</span>
+          </button>
+        )}
       </div>
 
       <button
@@ -250,6 +343,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         data-testid="toggle-touch-mode-btn"
         onClick={() => {
           vibrate(10);
+          // Switching back to motion on an iPhone that has not allowed it yet: this tap is the
+          // moment iOS lets us ask.
+          if (touchFallback && motion.status === 'prompt') void motion.requestPermission();
           setTouchFallback((v) => !v);
         }}
         className="tactile-btn px-2.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 opacity-80 hover:opacity-100 flex items-center gap-1"
@@ -264,30 +360,142 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   // INTRO SPLASH ON PHONE
   // ======================================================
   if (snapshot.phase === 'intro') {
+    const info = GAME_INSTRUCTIONS[snapshot.gameId];
+    const usingMotion = wantsMotion && (layout === 'archery' ? archeryGyroOn && motionReady : !touchFallback);
+    const mode: ControlMode = usingMotion ? 'motion' : 'touch';
+    const iAmReady = readyTapped || Boolean(snapshot.readyPlayers?.includes(player.id));
+    const secs = Math.max(1, Math.ceil(snapshot.introRemaining));
+
+    const chooseTouch = () => {
+      vibrate(10);
+      if (layout === 'archery') setArcheryGyroOn(false);
+      else setTouchChoice(true);
+    };
+    const chooseMotion = () => {
+      vibrate(10);
+      if (motion.status === 'prompt') void motion.requestPermission();
+      if (layout === 'archery') setArcheryGyroOn(true);
+      else setTouchChoice(null);
+    };
+
     return (
-      <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-4">
-        <div
-          className="w-28 h-28 rounded-[2rem] flex items-center justify-center shadow-2xl border border-white/30 animate-bounce-soft"
-          style={{
-            background: `radial-gradient(circle at 30% 25%, ${def.accentColor}55, rgba(15,23,42,0.85))`,
-          }}
-        >
-          <GameEmblem gameId={snapshot.gameId} size={86} />
+      <div data-testid="phone-intro" className="flex-1 min-h-0 flex flex-col">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2 space-y-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-16 h-16 rounded-2xl flex items-center justify-center shadow-xl border border-white/30 shrink-0"
+              style={{
+                background: `radial-gradient(circle at 30% 25%, ${def.accentColor}55, rgba(15,23,42,0.85))`,
+              }}
+            >
+              <GameEmblem gameId={snapshot.gameId} size={50} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">How to play</div>
+              <h2 className="font-display text-2xl font-black tracking-tight leading-tight">{def.title}</h2>
+            </div>
+          </div>
+
+          <p data-testid="phone-intro-goal" className="text-[15px] font-bold leading-snug text-amber-100">
+            {info.goal}
+          </p>
+
+          <div className="rounded-2xl bg-black/30 border border-white/15 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <ControlModePill mode={mode} />
+              {wantsMotion &&
+                (mode === 'motion' ? (
+                  <button
+                    type="button"
+                    data-testid="intro-use-touch-btn"
+                    onClick={chooseTouch}
+                    className="tactile-btn px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-[11px] font-extrabold flex items-center gap-1.5"
+                  >
+                    <Hand className="w-3.5 h-3.5" />
+                    <span>Use touch instead</span>
+                  </button>
+                ) : motion.status === 'prompt' ? (
+                  <button
+                    type="button"
+                    data-testid="intro-enable-motion-btn"
+                    onClick={chooseMotion}
+                    className="tactile-btn btn-3d-sky px-3 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1.5 animate-pulse"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>Turn on motion</span>
+                  </button>
+                ) : motion.status === 'enabled' && motion.sensorAlive ? (
+                  <button
+                    type="button"
+                    data-testid="intro-use-motion-btn"
+                    onClick={chooseMotion}
+                    className="tactile-btn px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-[11px] font-extrabold flex items-center gap-1.5"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>Use motion instead</span>
+                  </button>
+                ) : null)}
+            </div>
+            <div data-testid="phone-intro-steps">
+              <HowToPlaySteps gameId={snapshot.gameId} mode={mode} />
+            </div>
+          </div>
+
+          {wantsMotion && mode === 'touch' && !(motion.status === 'enabled' && motion.sensorAlive) && (
+            <p className="text-[12px] font-semibold opacity-75 leading-snug px-1">
+              {motion.status === 'prompt'
+                ? 'This game can also be played by swinging and tilting your phone. Tap “Turn on motion” to allow it.'
+                : motion.status === 'denied'
+                ? 'Motion is blocked for this page on your phone, so you are on touch controls. They work just as well.'
+                : motion.status === 'needs_https'
+                ? 'Motion sensors need a secure (https) page, so you are on touch controls.'
+                : 'No motion sensor answered on this device, so you are on touch controls. They work just as well.'}
+            </p>
+          )}
         </div>
-        <h2 className="font-display text-3xl font-black tracking-tight">{def.title}</h2>
-        <p className="text-sm opacity-85 max-w-xs font-medium leading-relaxed">{def.controlsSummary}</p>
-        <div className="px-6 py-3 rounded-2xl btn-3d-gold !transform-none font-display font-black text-xl">
-          Starting in {Math.max(1, Math.ceil(snapshot.introRemaining))}…
-        </div>
-        {wantsMotion && motion.status === 'prompt' && (
+
+        <div className="shrink-0 px-4 pb-4 pt-2 space-y-2">
           <button
-            onClick={motion.requestPermission}
-            className="tactile-btn btn-3d-sky px-5 py-3 rounded-2xl font-display font-black text-sm flex items-center gap-2 animate-pulse"
+            type="button"
+            data-testid="intro-ready-btn"
+            disabled={iAmReady}
+            onClick={() => {
+              vibrate(20);
+              setReadyTapped(true);
+              // Tapping means looking at the phone: the best moment to learn where the TV is.
+              motion.zeroHeading();
+              getSocket().emit('player:ready', {});
+            }}
+            className={`tactile-btn w-full py-4 rounded-2xl font-display font-black text-xl flex items-center justify-center gap-2 ${
+              iAmReady ? 'bg-emerald-600/80 border-2 border-emerald-300/70 text-white' : 'btn-3d-gold'
+            }`}
           >
-            <Smartphone className="w-4 h-4" />
-            <span>Enable Wii Motion &amp; Gyro</span>
+            {iAmReady ? (
+              <>
+                <Check className="w-6 h-6" />
+                <span>Ready!</span>
+              </>
+            ) : (
+              <span>I&rsquo;m Ready!</span>
+            )}
           </button>
-        )}
+          <div data-testid="phone-intro-countdown" className="text-center text-[12px] font-bold opacity-80">
+            {iAmReady ? `Waiting for the others · starts in ${secs}s` : `Starts in ${secs}s, or as soon as everyone is ready`}
+          </div>
+          {player.isVip && (
+            <button
+              type="button"
+              data-testid="intro-host-start-btn"
+              onClick={() => {
+                vibrate(15);
+                getSocket().emit('control:skip_intro', {});
+              }}
+              className="tactile-btn mx-auto block px-4 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] font-extrabold opacity-85"
+            >
+              Host: start now for everyone →
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -431,9 +639,10 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             onPointerUp={() => {
               if (!holdingGripRef.current) return;
               // Authentic Wii B-Trigger release: release thumb during forward swing to launch ball!
-              motion.releaseHold();
+              const thrown = motion.releaseHold();
               holdingGripRef.current = false;
               setHoldingGrip(false);
+              if (!thrown) showSwingFlash('No swing felt. Hold, swing your arm, then let go!');
             }}
             onPointerCancel={() => {
               motion.cancelHold();
@@ -651,7 +860,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     const arrowsLeft = Number(me?.arrowsLeft ?? 2);
     const wind = (snapshot.state.wind as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
 
+    const gyroAiming = archeryGyroOn && motion.status === 'enabled' && motion.sensorAlive;
+
     const updateCrosshair = (e: React.PointerEvent<HTMLDivElement>) => {
+      // Dragging takes over from tilt aiming, otherwise the next tilt reading snaps the crosshair back.
+      if (archeryGyroOn) setArcheryGyroOn(false);
       const rect = e.currentTarget.getBoundingClientRect();
       const nx = Math.max(-0.95, Math.min(0.95, ((e.clientX - rect.left) / rect.width) * 2 - 1));
       const ny = Math.max(-0.85, Math.min(0.85, ((e.clientY - rect.top) / rect.height) * 2 - 1));
@@ -668,17 +881,18 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <button
             type="button"
             onClick={() => {
-              const next = !archeryGyroOn;
+              const next = !gyroAiming;
               setArcheryGyroOn(next);
-              if (next) motion.recenter();
+              if (next && motion.status === 'prompt') void motion.requestPermission();
+              else if (next) motion.recenter();
               vibrate(12);
             }}
             className={`px-2.5 py-1 rounded-lg text-[11px] font-black border flex items-center gap-1 ${
-              archeryGyroOn ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/20'
+              gyroAiming ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/20'
             }`}
           >
             <Target className="w-3 h-3" />
-            <span>{archeryGyroOn ? 'Gyro Scope' : 'Touch Drag'}</span>
+            <span>{gyroAiming ? 'Gyro Scope' : 'Touch Drag'}</span>
           </button>
           <span className="text-sky-300 inline-flex items-center gap-1">
             <Wind className="w-3.5 h-3.5" />
@@ -701,6 +915,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           onPointerUp={(e) => {
             if (archeryPointerRef.current === e.pointerId) archeryPointerRef.current = null;
           }}
+          onPointerCancel={(e) => {
+            if (archeryPointerRef.current === e.pointerId) archeryPointerRef.current = null;
+          }}
           className="relative flex-1 rounded-[2rem] wii-chassis border-2 border-sky-400/45 overflow-hidden flex items-center justify-center"
         >
           {/* Decorative target concentric optical scope rings */}
@@ -708,7 +925,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             <div className="w-24 h-24 rounded-full border border-sky-300/20" />
           </div>
           <div className="absolute bottom-3 text-[11px] font-bold opacity-65 pointer-events-none text-center px-4">
-            {archeryGyroOn ? 'TILT PHONE LIKE A BOW SCOPE TO AIM (OR DRAG)' : 'DRAG TO AIM CROSSHAIR ON TV'}
+            {gyroAiming ? 'TILT PHONE LIKE A BOW SCOPE TO AIM (OR DRAG)' : 'DRAG TO AIM CROSSHAIR ON TV'}
           </div>
           <div
             className="absolute w-11 h-11 -ml-5.5 -mt-5.5 rounded-full border-4 border-amber-400 shadow-[0_0_16px_rgba(250,204,21,0.75)] pointer-events-none flex items-center justify-center"
@@ -726,17 +943,29 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         <button
           data-testid="primary-action-btn"
           disabled={arrowsLeft <= 0}
-          onPointerDown={() => {
+          onPointerDown={(e) => {
+            // Keep the string "held" even if the thumb slides off the button while aiming.
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // older browsers
+            }
             setDrawingBow(true);
             setBowTension(0.78);
             vibrate(15);
           }}
           onPointerUp={() => {
+            if (!drawingBow) return;
             const t = Math.max(0.78, bowTension);
             setDrawingBow(false);
             setBowTension(0);
             vibrate(30);
             sendInput({ type: 'shoot', x: archeryAim.x, y: archeryAim.y, tension: t });
+          }}
+          onPointerCancel={() => {
+            // The system took the touch away (notification, gesture): let the string down, do not fire.
+            setDrawingBow(false);
+            setBowTension(0);
           }}
           className="tactile-btn btn-3d-gold py-5 rounded-3xl font-display text-2xl font-black disabled:opacity-40"
         >
@@ -807,7 +1036,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             }}
             onPointerUp={() => {
               if (!holdingGripRef.current) return;
-              motion.releaseHold();
+              const swung = motion.releaseHold();
+              if (!swung) showSwingFlash('No swing felt. Hold, swing the club, then let go!');
               holdingGripRef.current = false;
               setHoldingGrip(false);
             }}
@@ -1171,6 +1401,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   // ======================================================
   if (layout === 'steer' || layout === 'chimney') {
     const isSleigh = layout === 'steer';
+    // Aurora Grand Prix shares the steering wheel with the sleigh; only the wording differs.
+    const isKart = snapshot.gameId === 'kart';
     const racers = (snapshot.state.racers as Array<Record<string, unknown>>) || [];
     const meRacer = racers.find((r) => r.playerId === player.id);
     const pilots = (snapshot.state.pilots as Array<Record<string, unknown>>) || [];
@@ -1188,7 +1420,15 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         <div className="flex items-center justify-between px-3 py-2 rounded-xl glass-dark text-xs font-extrabold">
           {isSleigh ? (
             <>
-              <span>{Number(meRacer?.pct ?? 0)}% Downhill</span>
+              <span data-testid="steer-progress">
+                {!isKart
+                  ? `${Number(meRacer?.pct ?? 0)}% Downhill`
+                  : meRacer?.fall !== undefined
+                  ? 'Off the ribbon! Balloon rescue…'
+                  : `${['1st', '2nd', '3rd'][Number(meRacer?.pos ?? 1) - 1] ?? `${Number(meRacer?.pos)}th`} · Lap ${Number(
+                      meRacer?.lap ?? 1
+                    )}/${Number(snapshot.state.laps ?? 3)}`}
+              </span>
               <span className="text-amber-300 inline-flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5" />
                 <span>Turbo {turboEnergy}%</span>
@@ -1214,6 +1454,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 (isSleigh
                   ? turboEnergy >= 45
                     ? 'FLICK UP / SHAKE FOR TURBO BOOST!'
+                    : isKart
+                    ? 'Grab star shards to charge Turbo!'
                     : 'Weave through Candy Gates to charge Turbo!'
                   : 'FLICK DOWN / SHAKE TO DROP PRESENT!')}
             </p>
@@ -1486,7 +1728,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         }`}
       >
         <GameEmblem gameId={snapshot.gameId} size={86} />
-        <span>{layout === 'drop' ? 'DROP PRESENT!' : def.actionLabel || 'ACT!'}</span>
+        <span>{layout === 'drop' ? 'DROP PRESENT!' : layout === 'reflex' ? 'DRAW!' : def.actionLabel || 'ACT!'}</span>
       </button>
 
       {isMotionFirst && renderMotionFooter()}
