@@ -102,9 +102,9 @@ export function drawSwingTrail(
   if (last && (nowMs - last.t > 120 || Math.hypot(tipX - last.x, tipY - last.y) > width * 40)) pts.length = 0;
   pts.push({ x: tipX, y: tipY, t: nowMs });
   while (pts.length > 0 && nowMs - pts[0].t > TRAIL_MS) pts.shift();
-  if (pts.length < 3 || speedDegPerSec < 260) return;
+  if (pts.length < 3 || speedDegPerSec < 180) return;
 
-  const strength = Math.min(1, (speedDegPerSec - 260) / 500);
+  const strength = Math.min(1, (speedDegPerSec - 180) / 420);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -203,6 +203,22 @@ export function drawBat(
   ctx.closePath();
   ctx.fill();
   ctx.shadowColor = 'transparent';
+  ctx.stroke();
+
+  // Pro burned sweet-spot ring & glossy wood highlight along barrel
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+  ctx.lineWidth = Math.max(2, length * 0.028);
+  ctx.beginPath();
+  ctx.moveTo(...at(0.76, -0.92, barrelW));
+  ctx.lineTo(...at(0.76, 0.92, barrelW));
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+  ctx.lineWidth = Math.max(1.5, barrelW * 0.18);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(...at(0.54, -0.35, barrelW));
+  ctx.lineTo(...at(0.91, -0.35, barrelW));
   ctx.stroke();
 
   // Grip tape in the player's colour, and the knob.
@@ -418,6 +434,265 @@ export function drawClub(
   ctx.stroke();
   ctx.restore();
   return { tipX, tipY };
+}
+
+/* ---------------------------- Wii Sports articulated athlete body ------------------------------ */
+
+/**
+ * Draws an articulated Wii Sports-style athlete torso, shoulders, sneakers, and arms reaching
+ * directly to `(handX, handY)` so bats, rackets, and bowling balls feel physically held.
+ * Draw the player's expressive head/hat avatar right on top at `(headX, headY)`.
+ */
+export function drawSportsTorsoAndArms(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  color: string,
+  opts: {
+    handX: number;
+    handY: number;
+    /** Two-handed grip (Baseball bat) vs one-handed (Tennis racket / Bowling ball). */
+    twoHanded?: boolean;
+    /** Which shoulder drives the primary weapon arm (+1 right, -1 left). */
+    armSide?: 1 | -1;
+    /** Subtle torso lean/twist when swinging. */
+    lean?: number;
+    /** Resting balance hand offset for one-handed sports. */
+    offHandOffset?: [number, number];
+  }
+): { headX: number; headY: number } {
+  const s = Math.max(0.45, scale);
+  const lean = opts.lean ?? 0;
+  const armSide = opts.armSide ?? 1;
+  const torsoW = 46 * s;
+  const torsoH = 54 * s;
+  const shoulderY = cy - torsoH * 0.34;
+  const shL = { x: cx - torsoW * 0.52 + lean * 8 * s, y: shoulderY - lean * 4 * s };
+  const shR = { x: cx + torsoW * 0.52 + lean * 8 * s, y: shoulderY + lean * 4 * s };
+  const headX = cx + lean * 10 * s;
+  const headY = cy - torsoH * 0.86;
+
+  const drawLimb = (sx: number, sy: number, ex: number, ey: number, bend: number, sleeveCol: string) => {
+    const mx = (sx + ex) * 0.5 + bend * 10 * s;
+    const my = (sy + ey) * 0.5 + 10 * s;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(mx, my, ex, ey);
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 14 * s;
+    ctx.stroke();
+    ctx.strokeStyle = sleeveCol;
+    ctx.lineWidth = 9.5 * s;
+    ctx.stroke();
+    // Crisp white athletic wristband near glove
+    const wx = sx * 0.18 + ex * 0.82;
+    const wy = sy * 0.18 + ey * 0.82;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(wx, wy, 5.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+    // Expressive Wii mitten hand gripping the equipment
+    ctx.fillStyle = '#FFE4C4';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2.2 * s;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 6.8 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  ctx.save();
+  // Ground shadow under athletic shoes
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + torsoH * 0.72, torsoW * 0.82, 11 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Athletic legs & crisp white sports sneakers
+  for (const legSide of [-1, 1]) {
+    const lx = cx + legSide * torsoW * 0.25;
+    const footY = cy + torsoH * 0.68;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 13 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lx, cy + torsoH * 0.28);
+    ctx.lineTo(lx + legSide * 4 * s, footY - 4 * s);
+    ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 9 * s;
+    ctx.stroke();
+    // Sneaker
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2 * s;
+    ctx.beginPath();
+    ctx.ellipse(lx + legSide * 5 * s, footY, 9.5 * s, 5.2 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fillRect(lx + legSide * 1 * s, footY - 2 * s, 6 * s, 2.5 * s);
+  }
+
+  // Tapered Wii Sports athletic jersey torso
+  const bodyG = ctx.createLinearGradient(cx - torsoW * 0.5, shoulderY, cx + torsoW * 0.5, cy + torsoH * 0.38);
+  bodyG.addColorStop(0, '#FFFFFF');
+  bodyG.addColorStop(0.22, color);
+  bodyG.addColorStop(1, '#0F172A');
+  ctx.fillStyle = bodyG;
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 3 * s;
+  ctx.beginPath();
+  ctx.moveTo(shL.x, shL.y);
+  ctx.quadraticCurveTo(cx + lean * 6 * s, shoulderY - 8 * s, shR.x, shR.y);
+  ctx.lineTo(cx + torsoW * 0.42, cy + torsoH * 0.36);
+  ctx.quadraticCurveTo(cx, cy + torsoH * 0.48, cx - torsoW * 0.42, cy + torsoH * 0.36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp white collar & athletic chest/back stripe
+  ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+  ctx.lineWidth = 3.2 * s;
+  ctx.beginPath();
+  ctx.moveTo(cx - torsoW * 0.26, shoulderY + 2 * s);
+  ctx.quadraticCurveTo(cx, shoulderY + 12 * s, cx + torsoW * 0.26, shoulderY + 2 * s);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(cx - torsoW * 0.34, cy - 3 * s, torsoW * 0.68, 8 * s);
+  ctx.restore();
+
+  // Arms connected cleanly to the live hand position!
+  if (opts.twoHanded) {
+    drawLimb(shL.x, shL.y, opts.handX - 3 * s, opts.handY + 3 * s, -0.8, color);
+    drawLimb(shR.x, shR.y, opts.handX + 3 * s, opts.handY - 3 * s, 0.8, color);
+  } else {
+    const primarySh = armSide > 0 ? shR : shL;
+    const offSh = armSide > 0 ? shL : shR;
+    const offDx = opts.offHandOffset ? opts.offHandOffset[0] * s : -armSide * 26 * s;
+    const offDy = opts.offHandOffset ? opts.offHandOffset[1] * s : 18 * s;
+    drawLimb(offSh.x, offSh.y, offSh.x + offDx, offSh.y + offDy, -armSide * 0.5, color);
+    drawLimb(primarySh.x, primarySh.y, opts.handX, opts.handY, armSide * 0.6, color);
+  }
+
+  return { headX, headY };
+}
+
+/**
+ * Full-scale Wii Sports Bowling arm & ball live pose renderer.
+ * Mirrors the player's phone 1-to-1: cradled ready while aiming, swinging all the way back behind
+ * the hip as the player draws back, and whipping forward past the foul line on delivery!
+ */
+export function drawBowlingArmAndBall(
+  ctx: CanvasRenderingContext2D,
+  bowlerX: number,
+  bowlerY: number,
+  scale: number,
+  pose: HeldPose,
+  color: string,
+  opts: { holding: boolean; spin: number; showBall: boolean; trailKey?: string }
+): { headX: number; headY: number; ballX: number; ballY: number } {
+  const s = Math.max(0.55, scale);
+  const [sideways, up, forward] = pose.axis;
+  const armLen = 78 * s;
+
+  let handX: number;
+  let handY: number;
+  let depthScale = 1.0;
+
+  if (opts.holding && pose.live) {
+    handX = bowlerX + 28 * s + Math.max(-34 * s, Math.min(34 * s, sideways * armLen * 0.5));
+    const swingY = -(up * 0.72 + forward * 0.52) * armLen;
+    handY = bowlerY - 6 * s + Math.max(-armLen * 0.92, Math.min(armLen * 0.62, swingY));
+    depthScale = 1 + Math.max(-0.18, Math.min(0.42, (0.35 - forward) * 0.36));
+  } else if (pose.live) {
+    handX = bowlerX + 26 * s + Math.max(-20 * s, Math.min(20 * s, sideways * armLen * 0.3));
+    handY = bowlerY - 12 * s - Math.max(-22 * s, Math.min(36 * s, (up - 0.15) * armLen * 0.52));
+    depthScale = 1 + Math.max(-0.1, Math.min(0.2, (0.5 - forward) * 0.16));
+  } else {
+    const sway = opts.holding ? 28 * s : 0;
+    handX = bowlerX + 26 * s;
+    handY = bowlerY - 14 * s + sway;
+    depthScale = opts.holding ? 1.18 : 1.0;
+  }
+
+  // Draw glowing backswing power arc when holding the ball!
+  if (opts.holding && opts.showBall) {
+    const backCharge = pose.live ? Math.max(0, Math.min(1, (0.6 - forward) * 0.75 + Math.max(0, -up) * 0.55)) : 0.65;
+    ctx.save();
+    ctx.strokeStyle = backCharge > 0.55 ? '#FACC15' : '#38BDF8';
+    ctx.shadowColor = ctx.strokeStyle;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 5 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(bowlerX + 26 * s, bowlerY - 12 * s, 46 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 1.15 * backCharge);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const { headX, headY } = drawSportsTorsoAndArms(ctx, bowlerX, bowlerY, s, color, {
+    handX,
+    handY,
+    armSide: 1,
+    lean: opts.holding ? 0.14 : sideways * 0.12,
+    offHandOffset: [-26, opts.holding ? -8 : 14],
+  });
+
+  const ballR = 23 * s * depthScale;
+  if (opts.showBall) {
+    if (opts.trailKey && opts.holding) {
+      drawSwingTrail(ctx, opts.trailKey, handX, handY, pose.speed, '#FDE047', ballR * 1.1);
+    }
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(2,6,23,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(handX, bowlerY + 38 * s, ballR * 0.85, ballR * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bg = ctx.createRadialGradient(handX - ballR * 0.32, handY - ballR * 0.35, ballR * 0.08, handX, handY, ballR);
+    bg.addColorStop(0, '#FFFFFF');
+    bg.addColorStop(0.28, color);
+    bg.addColorStop(0.84, '#0F172A');
+    bg.addColorStop(1, '#020617');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(handX, handY, ballR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = opts.holding ? '#FDE047' : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = opts.holding ? 3 : 1.5;
+    ctx.stroke();
+
+    const twistAngle = pose.live ? Math.atan2(pose.face[0], -pose.face[2]) * 0.7 : opts.spin * 0.8;
+    ctx.fillStyle = 'rgba(15,23,42,0.75)';
+    for (const [ox, oy] of [[-0.22, -0.18], [0.22, -0.18], [0, 0.2]]) {
+      const rx = ox * Math.cos(twistAngle) - oy * Math.sin(twistAngle);
+      const ry = ox * Math.sin(twistAngle) + oy * Math.cos(twistAngle);
+      ctx.beginPath();
+      ctx.arc(handX + rx * ballR, handY + ry * ballR, ballR * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const effectiveTwist = pose.live ? Math.max(-1, Math.min(1, pose.face[0] * 1.4)) : opts.spin;
+    if (Math.abs(effectiveTwist) > 0.22) {
+      const dir = Math.sign(effectiveTwist);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 3 * s;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(handX, handY, ballR + 8 * s, dir > 0 ? -Math.PI * 0.8 : -Math.PI * 0.2, dir > 0 ? -Math.PI * 0.2 : -Math.PI * 0.8, dir < 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  return { headX, headY, ballX: handX, ballY: handY };
 }
 
 /* ------------------------------------- 60 fps glide for 30 Hz values --------------------------- */

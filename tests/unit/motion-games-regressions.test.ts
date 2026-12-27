@@ -130,13 +130,17 @@ describe('bowling', () => {
     expect(second).toEqual({ gained: 2, banner: '+2 PINS' });
     expect(g.lanes.p0.spares).toBe(0);
 
-    // 0 then 10 is a spare, not a strike; 10 on the first ball is a strike
+    // 0 then 10 is a spare, not a strike; turn rotates to p1, then p0 comes back for Frame 2 and rolls a strike!
     g = start('bowling', 2);
     expect(rollKnocking(g, 'p0', 0, dt)).toEqual({ gained: 0, banner: 'GUTTER!' });
     second = rollKnocking(g, 'p0', 10, dt);
     expect(second.banner).toContain('SPARE');
     expect(second.gained).toBe(10 + 5);
     expect(g.lanes.p0.strikes).toBe(0);
+    // p1 takes Frame 1 (a strike advances turn straight back to p0 for Frame 2!)
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p1', 5);
+    expect(rollKnocking(g, 'p1', 10, dt).banner).toContain('STRIKE');
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p0', 5);
     const strike = rollKnocking(g, 'p0', 10, dt);
     expect(strike.banner).toContain('STRIKE');
     expect(strike.gained).toBe(20);
@@ -197,49 +201,74 @@ describe('bowling', () => {
     expect(lane.banner).not.toBe('');
   });
 
-  function finishLane(g: AnyGame, pid: string, dt: number): void {
-    const lane = g.lanes[pid];
+  function rollOneFrameForActive(g: AnyGame, dt: number): void {
+    const activeId = g.getSnapshot().state.activeBowlerId as string;
+    const lane = g.lanes[activeId];
+    const startFrame = lane.frame;
     stepUntil(
       g,
       dt,
-      () => lane.done,
-      60,
+      () => g.phase === 'finished' || g.getSnapshot().state.activeBowlerId !== activeId || lane.done || lane.frame !== startFrame,
+      20,
       () => {
-        if (!lane.ball.active && lane.resetTimer <= 0) g.handleInput(pid, { type: 'throw', power: 1, angle: 0, spin: 0 });
+        if (!lane.ball.active && lane.resetTimer <= 0) g.handleInput(activeId, { type: 'throw', power: 1, angle: 0, spin: 0 });
       }
     );
   }
 
-  it('does not hold the room for a disconnected bowler once everyone present has finished', () => {
+  it('plays 1 player at a time: ignores throws from waiting bowlers and rotates cleanly after each frame', () => {
+    const dt = 0.033;
+    const g = start('bowling', 3);
+    expect(g.getSnapshot().state.activeBowlerId).toBe('p0');
+    // p1 tries to throw while p0 is bowling -> ignored!
+    g.handleInput('p1', { type: 'throw', power: 1, angle: 0, spin: 0 });
+    expect(g.lanes.p1.ball.active).toBe(false);
+
+    // p0 bowls a strike -> turn hands cleanly to p1, then p2, then back to p0 for Frame 2!
+    rollKnocking(g, 'p0', 10, dt);
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p1', 5);
+    rollKnocking(g, 'p1', 10, dt);
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p2', 5);
+    rollKnocking(g, 'p2', 10, dt);
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p0', 5);
+    expect(g.lanes.p0.frame).toBe(2);
+  });
+
+  it('skips a disconnected active bowler after the grace period so the alley never stalls', () => {
     const dt = 0.033;
     const g = start('bowling', 2);
     g.updatePlayerConnection('p1', false);
-    finishLane(g, 'p0', dt);
-    expect(g.phase).toBe('playing');
-    const waited = stepUntil(g, dt, () => g.phase === 'finished', 10);
+    // p0 completes Frame 1 -> turn passes to disconnected p1
+    rollKnocking(g, 'p0', 10, dt);
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p1', 5);
+    // Disconnected p1 is skipped after ~4 s grace and control returns to p0 for Frame 2!
+    const waited = stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p0', 10);
     expect(waited).toBeGreaterThan(3.5);
     expect(waited).toBeLessThan(4.5);
-    expect(g.elapsed).toBeLessThan(40); // nowhere near the 75 s clock
+    expect(g.lanes.p0.frame).toBe(2);
   });
 
   it('still waits for a connected bowler, and for one who reconnects in time', () => {
     const dt = 0.033;
     const g = start('bowling', 2);
-    finishLane(g, 'p0', dt);
+    // p0 finishes Frame 1 -> p1 is active
+    rollKnocking(g, 'p0', 10, dt);
+    stepUntil(g, dt, () => g.getSnapshot().state.activeBowlerId === 'p1', 5);
     stepFor(g, dt, 6);
-    expect(g.phase).toBe('playing'); // p1 is connected and simply slow
+    expect(g.getSnapshot().state.activeBowlerId).toBe('p1'); // p1 is connected and simply slow
 
     g.updatePlayerConnection('p1', false);
     stepFor(g, dt, 2.5);
     g.updatePlayerConnection('p1', true); // back within the grace period
     stepFor(g, dt, 6);
-    expect(g.phase).toBe('playing');
-    finishLane(g, 'p1', dt);
-    stepFor(g, dt, 0.1);
+    expect(g.getSnapshot().state.activeBowlerId).toBe('p1');
+
+    // Both players complete all frames cleanly to finish the game
+    while (g.phase === 'playing') rollOneFrameForActive(g, dt);
     expect(g.phase).toBe('finished');
   });
 
-  it('does not end the game when a phone blinks out and nobody is waiting on it', () => {
+  it('does not skip or end when every phone blinks out and nobody is waiting on it', () => {
     const g = start('bowling', 2);
     g.updatePlayerConnection('p0', false);
     g.updatePlayerConnection('p1', false);
@@ -747,6 +776,43 @@ describe('home run', () => {
     g.handleInput('p0', { type: 'swing' });
     expect(g.scores.p0).toBeGreaterThanOrEqual(85);
   });
+
+  it('plays 1 batter at a time: ignores swings from waiting batters and hands off cleanly to the next batter', () => {
+    seedRandom(9);
+    const g = start('homerun', 2);
+    expect(g.getSnapshot().state.activeBatterId).toBe('p0');
+    expect(g.getSnapshot().state.onDeckId).toBe('p1');
+
+    waitForPitchAt(g, 0.15);
+    // Waiting batter p1 swings -> completely ignored while p0 is at bat!
+    g.handleInput('p1', { type: 'swing', power: 1 });
+    expect(g.scores.p1).toBe(0);
+    expect(g.batters.p1.swungThisPitch).toBe(false);
+
+    // Let p0 complete all 5 pitches -> active batter rotates cleanly to p1!
+    stepUntil(g, 0.033, () => g.getSnapshot().state.activeBatterId === 'p1', 25);
+    expect(g.getSnapshot().state.activeBatterId).toBe('p1');
+    waitForPitchAt(g, 0.15);
+    g.handleInput('p1', { type: 'swing', power: 0.98 });
+    expect(g.scores.p1).toBeGreaterThanOrEqual(85);
+    expect(g.batters.p1.homeRuns).toBe(1);
+  });
+
+  it('scales home run distance by swing power and supports left/right handedness', () => {
+    seedRandom(12);
+    const g = start('homerun', 2);
+    g.handleInput('p0', { type: 'stance', hand: 'left' });
+    expect(g.batters.p0.hand).toBe('left');
+    waitForPitchAt(g, 0.15);
+    g.handleInput('p0', { type: 'swing', power: 0.42 });
+    const softDist = g.batters.p0.lastDistFt as number;
+
+    stepUntil(g, dt, () => !g.pitchActive, 5);
+    waitForPitchAt(g, 0.15);
+    g.handleInput('p0', { type: 'swing', power: 1.0 });
+    const monsterDist = g.batters.p0.lastDistFt as number;
+    expect(monsterDist).toBeGreaterThan(softDist + 30);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -968,5 +1034,29 @@ describe('tennis', () => {
       expect(r.shakerGames + r.otherGames, `interval ${interval}`).toBeGreaterThan(3);
       expect(r.maxRally, `interval ${interval}`).toBeLessThan(60);
     }
+  });
+
+  it('supports Wii Sports serve toss -> rocket power serve and clean 2v2 court rotation for 6 players', () => {
+    const dt = 0.033;
+    const g = start('tennis', 6);
+    const snap0 = g.getSnapshot().state;
+    const onCourt = (snap0.players as AnyGame[]).filter((p) => p.onCourt);
+    const bench = (snap0.players as AnyGame[]).filter((p) => !p.onCourt);
+    expect(onCourt).toHaveLength(4); // clean 2v2 Wii Sports Doubles
+    expect(bench).toHaveLength(2);
+
+    const serverId = snap0.ball.serverId as string;
+    expect(snap0.ball.servePhase).toBe('toss_wait');
+    // Flick up to toss!
+    g.handleInput(serverId, { type: 'swing', dir: 0, power: 0.7 });
+    expect(g.getSnapshot().state.ball.servePhase).toBe('tossed');
+
+    // Wait for golden peak of toss and smash a Rocket Power Serve!
+    stepUntil(g, dt, () => g.getSnapshot().state.ball.tossProgress >= 0.48, 2);
+    g.handleInput(serverId, { type: 'swing', dir: 0.4, power: 0.95 });
+    const served = g.getSnapshot().state.ball;
+    expect(served.servePhase).toBe('rally');
+    expect(served.shotType).toBe('power_serve');
+    expect(served.speedMph).toBeGreaterThanOrEqual(110);
   });
 });

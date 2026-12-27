@@ -205,7 +205,7 @@ function deliverTilt(tilt: CalibratedTilt, now: number): void {
  * is moving, rarely while it is still, and never queued: a late pose is worthless.
  */
 const POSE_FAST_MS = 15;
-const POSE_SLOW_MS = 30;
+const POSE_SLOW_MS = 20;
 const POSE_KEEPALIVE_MS = 250;
 /** Packet values are unit-vector components times this. */
 export const POSE_SCALE = 1000;
@@ -237,9 +237,8 @@ function deliverPose(now: number): void {
     change = 0;
     for (let i = 0; i < 6; i++) change = Math.max(change, Math.abs(packet[i] - lastSentPose[i]));
   }
-  // Moving fast (more than about 2 degrees since the last packet): every sensor frame. Moving a
-  // little: 33 a second. Still: a heartbeat, so the TV knows the hand is there.
-  const due = change >= 35 ? POSE_FAST_MS : change >= 2 ? POSE_SLOW_MS : POSE_KEEPALIVE_MS;
+  // Moving (more than ~1 deg since last packet): full 60Hz sensor stream. Slight micro-move: 50Hz. Still: heartbeat.
+  const due = change >= 15 ? POSE_FAST_MS : change >= 2 ? POSE_SLOW_MS : POSE_KEEPALIVE_MS;
   if (since < due) return;
   lastPoseSentAt = now;
   lastSentPose = packet;

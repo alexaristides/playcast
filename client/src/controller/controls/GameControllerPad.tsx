@@ -85,7 +85,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
   const [tennisDir, setTennisDir] = useState(0);
+  const [batHand, setBatHand] = useState<'right' | 'left'>('right');
   const [lastSwingFeedback, setLastSwingFeedback] = useState('');
+  const wasMyTurnRef = useRef<boolean>(false);
 
   const [archeryAim, setArcheryAim] = useState({ x: 0, y: 0 });
   const [archeryGyroOn, setArcheryGyroOn] = useState(true);
@@ -134,6 +136,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         }`
       );
       setHoldingGrip(false);
+      sendInput({ type: 'hold', active: false });
     } else if (layout === 'tennis') {
       const dir = Math.abs(res.direction) > 0.1 ? res.direction : tennisDir;
       sendInput({
@@ -155,8 +158,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
       showSwingFlash(`GOLF SWING! ${Math.round(res.power * 100)}% Power`);
       setHoldingGrip(false);
     } else if (layout === 'swing') {
-      sendInput({ type: 'swing' });
-      showSwingFlash(`BAT WHIP! ${Math.round(res.power * 100)}%`);
+      sendInput({ type: 'swing', power: res.power, dir: res.direction, spin: res.spin });
+      showSwingFlash(`BAT WHIP! ${Math.round(res.power * 100)}% Power`);
     } else if (layout === 'tug') {
       sendInput({ type: 'pull' });
       showSwingFlash('YANK PULL!');
@@ -249,13 +252,33 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     motion.zeroHeading();
   }, [snapshot.gameId]);
 
+  // Buzz + soft-zero cleanly when it becomes your turn in 1-at-a-time Bowling or Baseball!
+  const turnActiveId =
+    layout === 'bowling'
+      ? String(snapshot.state.activeBowlerId ?? '')
+      : layout === 'swing'
+      ? String(snapshot.state.activeBatterId ?? '')
+      : '';
+  const isTurnNow = !turnActiveId || turnActiveId === player.id;
+  useEffect(() => {
+    if (snapshot.phase !== 'playing') {
+      wasMyTurnRef.current = false;
+      return;
+    }
+    if (isTurnNow && !wasMyTurnRef.current && (layout === 'bowling' || layout === 'swing')) {
+      vibrate([22, 35, 32]);
+      if (wantsMotion) motion.autoRecenter();
+    }
+    wasMyTurnRef.current = isTurnNow;
+  }, [isTurnNow, snapshot.phase, layout]);
+
   // A grip that is still held when the controls change (touch toggle, game over) must not stay armed.
   useEffect(() => {
-    if (touchFallback || snapshot.phase !== 'playing') {
+    if (touchFallback || snapshot.phase !== 'playing' || !isTurnNow) {
       motion.cancelHold();
       setHoldingGrip(false);
     }
-  }, [touchFallback, snapshot.phase]);
+  }, [touchFallback, snapshot.phase, isTurnNow]);
 
   // Each golf hole starts aimed straight at the flag on the TV, so the phone starts there too.
   const golfHole = layout === 'golf' ? Number(snapshot.state.hole ?? 0) : 0;
@@ -462,6 +485,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             onClick={() => {
               vibrate(20);
               setReadyTapped(true);
+              if (wantsMotion && motion.status === 'prompt' && touchChoice !== true) {
+                void motion.requestPermission();
+              }
               // Tapping means looking at the phone: the best moment to learn where the TV is.
               motion.zeroHeading();
               getSocket().emit('player:ready', {});
@@ -506,15 +532,74 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 1. WII SPORTS BOWLING — MOTION-FIRST HARDWARE GRIP
+  // 1. WII SPORTS BOWLING — 1-AT-A-TIME FULL-SCREEN ALLEY + MOTION GRIP
   // ======================================================
   if (layout === 'bowling') {
     const lanes = (snapshot.state.lanes as Array<Record<string, unknown>>) || [];
+    const maxFrames = Number(snapshot.state.maxFrames ?? 4);
+    const activeBowlerId = String(snapshot.state.activeBowlerId ?? player.id);
+    const onDeckId = String(snapshot.state.onDeckId ?? '');
+    const isMyTurn = !snapshot.state.activeBowlerId || activeBowlerId === player.id;
+    const activeLane = lanes.find((l) => l.playerId === activeBowlerId) ?? lanes[0];
     const myLane = lanes.find((l) => l.playerId === player.id);
     const pins = (myLane?.pins as Array<{ id?: number; standing: boolean }>) || [];
     const standingPins = pins.filter((p) => p.standing).length;
     const isRolling = Boolean((myLane?.ball as { active?: boolean } | undefined)?.active);
     const isDone = Boolean(myLane?.done);
+
+    if (!isMyTurn && activeLane) {
+      const activePins = ((activeLane.pins as Array<{ standing: boolean }>) || []).filter((p) => p.standing).length;
+      const isNext = onDeckId === player.id;
+      return (
+        <div data-testid="bowling-spectator-card" className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
+          <div className="glass-dark rounded-2xl p-3 flex items-center justify-between text-xs font-black">
+            <span className={isNext ? 'text-amber-300 animate-pulse' : 'text-sky-300'}>
+              {isNext ? 'YOU ARE UP NEXT!' : 'BOWLING LOUNGE'}
+            </span>
+            <span className="opacity-85">
+              Your Score: {snapshot.scores[player.id] ?? 0} pts
+            </span>
+          </div>
+
+          <div className="flex-1 rounded-[2rem] wii-chassis border-2 border-white/22 flex flex-col items-center justify-center text-center p-6 gap-3">
+            <div
+              className="w-16 h-16 rounded-full border-4 border-white shadow-xl flex items-center justify-center font-display font-black text-2xl"
+              style={{ backgroundColor: String(activeLane.color || '#2563EB') }}
+            >
+              {String(activeLane.name || 'P')[0]}
+            </div>
+            <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+              Watch the Big Screen
+            </div>
+            <div className="font-display text-3xl font-black tracking-tight">
+              {String(activeLane.name || 'Bowler')} is Bowling!
+            </div>
+            <p className="text-xs font-bold opacity-85">
+              Frame {String(activeLane.frame ?? 1)}/{maxFrames} · Ball {String(activeLane.ballInFrame ?? 1)} · {activePins} Pins Up
+            </p>
+            {Boolean(activeLane.banner) && (
+              <div className="px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 font-display font-black text-sm">
+                {String(activeLane.banner)}
+              </div>
+            )}
+            <button
+              type="button"
+              data-testid="spectator-cheer-btn"
+              onClick={() => {
+                vibrate(18);
+                sendInput({ type: 'cheer' });
+                showSwingFlash('CHEER SENT!');
+              }}
+              className="tactile-btn btn-3d-gold mt-2 px-7 py-3.5 rounded-2xl font-display font-black text-lg"
+            >
+              {lastSwingFeedback || 'CHEER!'}
+            </button>
+          </div>
+
+          {renderMotionFooter()}
+        </div>
+      );
+    }
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
@@ -522,7 +607,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         <div className="glass-dark rounded-2xl p-3 space-y-2">
           <div className="flex items-center justify-between text-xs font-black tracking-wide">
             <span className="text-amber-300">
-              FRAME {String(myLane?.frame ?? 1)}/4 · BALL {String(myLane?.ballInFrame ?? 1)}
+              YOUR TURN · F{String(myLane?.frame ?? 1)}/{maxFrames} · BALL {String(myLane?.ballInFrame ?? 1)}
             </span>
             <span className="text-sky-300">{standingPins} PINS STANDING</span>
           </div>
@@ -638,6 +723,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               e.currentTarget.setPointerCapture?.(e.pointerId);
               holdingGripRef.current = true;
               setHoldingGrip(true);
+              sendInput({ type: 'hold', active: true });
               motion.beginHold();
               vibrate(18);
             }}
@@ -647,12 +733,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               const thrown = motion.releaseHold();
               holdingGripRef.current = false;
               setHoldingGrip(false);
-              if (!thrown) showSwingFlash('No swing felt. Hold, swing your arm, then let go!');
+              sendInput({ type: 'hold', active: false });
+              if (!thrown) showSwingFlash('Swing forward & let go at the front!');
             }}
             onPointerCancel={() => {
               motion.cancelHold();
               holdingGripRef.current = false;
               setHoldingGrip(false);
+              sendInput({ type: 'hold', active: false });
             }}
             className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition ${
               isDone
@@ -667,7 +755,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             <BowlingHardwareSvg active={holdingGrip} intensity={holdingGrip ? motion.liveIntensity : 0} color={player.color} />
             <div className="font-display text-2xl font-bold mt-2 tracking-tight">
               {isDone
-                ? 'ALL 4 FRAMES COMPLETE!'
+                ? `ALL ${maxFrames} FRAMES COMPLETE!`
                 : isRolling
                 ? 'ROLLING DOWN ALLEY…'
                 : holdingGrip
@@ -677,8 +765,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             <p className="text-xs opacity-90 mt-1.5 max-w-xs font-bold">
               {lastSwingFeedback ||
                 (holdingGrip
-                  ? 'Swing arm back & forward — let go at the front (twist wrist to hook)!'
-                  : '1. Tilt phone or tap ◀ ▶ to aim · 2. HOLD ball, swing & release!')}
+                  ? 'Watch your arm on the TV! Pull back, swing forward & let go!'
+                  : '1. Tilt or tap ◀ ▶ to line up · 2. HOLD ball, swing arm & let go!')}
             </p>
           </div>
         ) : (
@@ -713,20 +801,66 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 2. WII SPORTS TENNIS — PURE MOTION RACKET + TRUE DIRECTIONAL PLACEMENT
+  // 2. WII SPORTS TENNIS — PURE MOTION RACKET + SERVE TOSS + COURT ROTATION
   // ======================================================
   if (layout === 'tennis') {
     const ball = snapshot.state.ball as
-      | { targetPlayerId?: string; inWindow?: boolean; sweetSpot?: boolean; progress?: number }
+      | {
+          targetPlayerId?: string;
+          serverId?: string;
+          servePhase?: string;
+          tossProgress?: number;
+          inWindow?: boolean;
+          sweetSpot?: boolean;
+          progress?: number;
+          rally?: number;
+        }
       | undefined;
     const players = (snapshot.state.players as Array<Record<string, unknown>>) || [];
     const me = players.find((p) => p.playerId === player.id);
     const isNear = Number(me?.side ?? 0) === 0;
-    const isMyBall = ball?.targetPlayerId === player.id;
-    const isSweet = isMyBall && Boolean(ball?.sweetSpot);
-    const isHot = isMyBall && Boolean(ball?.inWindow);
+    const onCourt = me?.onCourt !== false;
+    const isServer = ball?.servePhase !== 'rally' && ball?.serverId === player.id;
+    const isTossed = isServer && ball?.servePhase === 'tossed';
+    const isMyBall = ball?.servePhase === 'rally' && ball?.targetPlayerId === player.id;
+    const isSweet = (isMyBall && Boolean(ball?.sweetSpot)) || (isTossed && (ball?.tossProgress ?? 0) >= 0.34 && (ball?.tossProgress ?? 0) <= 0.7);
+    const isHot = (isMyBall && Boolean(ball?.inWindow)) || isServer;
     const progPct = Math.max(0, Math.min(100, Math.round(Number(ball?.progress ?? 0) * 100)));
     const aimPct = Math.max(8, Math.min(92, Math.round((tennisDir + 1) * 50)));
+
+    if (!onCourt) {
+      const teamScores = (snapshot.state.teamScores as [number, number]) || [0, 0];
+      return (
+        <div data-testid="tennis-bench-card" className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
+          <div className="glass-dark rounded-2xl p-3 flex items-center justify-between text-xs font-black">
+            <span className="text-amber-300 animate-pulse">NEXT POINT ON COURT!</span>
+            <span>
+              A {teamScores[0]} – {teamScores[1]} B
+            </span>
+          </div>
+          <div className="flex-1 rounded-[2rem] wii-chassis border-2 border-white/22 flex flex-col items-center justify-center text-center p-6 gap-3">
+            <TennisRacketSvg hot={false} />
+            <div className="font-display text-3xl font-black">SIDELINE BENCH</div>
+            <p className="text-xs font-bold opacity-85 max-w-xs">
+              Team {isNear ? 'A' : 'B'} · You rotate onto the court on the very next point!
+            </p>
+            <button
+              type="button"
+              data-testid="spectator-cheer-btn"
+              onClick={() => {
+                vibrate(18);
+                sendInput({ type: 'cheer' });
+                showSwingFlash('CHEER SENT!');
+              }}
+              className="tactile-btn btn-3d-gold mt-2 px-7 py-3.5 rounded-2xl font-display font-black text-lg"
+            >
+              {lastSwingFeedback || 'CHEER TEAM!'}
+            </button>
+          </div>
+          {renderMotionFooter()}
+        </div>
+      );
+    }
 
     return (
       <div className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
@@ -751,7 +885,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             />
           </div>
 
-          {/* Live Incoming Timing Bar (Early = Cross, Center = Gold Smash, Late = Down the Line!) */}
+          {/* Live Incoming Timing Bar */}
           {isMyBall && (
             <div className="space-y-1">
               <div className="flex justify-between text-[9px] font-black uppercase tracking-wider opacity-80">
@@ -773,14 +907,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         {!touchFallback ? (
           <div
             data-testid="tennis-motion-racket"
-            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition ${
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition-colors text-white ${
               isSweet
-                ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 text-slate-950 border-white animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
+                ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600 border-yellow-200 animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
                 : isHot
-                ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 border-white shadow-[0_0_32px_rgba(16,185,129,0.45)]'
+                ? 'bg-gradient-to-br from-emerald-500 to-teal-600 border-emerald-200 shadow-[0_0_32px_rgba(16,185,129,0.45)]'
                 : isMyBall
-                ? 'bg-gradient-to-b from-emerald-900/90 to-slate-950 text-white border-emerald-400/70'
-                : 'wii-chassis text-white border-white/22'
+                ? 'bg-gradient-to-b from-emerald-900/90 to-slate-950 border-emerald-400/70'
+                : 'wii-chassis border-white/22'
             }`}
           >
             <div
@@ -792,13 +926,27 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               <TennisRacketSvg hot={isSweet || isHot} />
             </div>
             <div className="font-display text-3xl font-bold tracking-tight">
-              {isSweet ? 'SMASH NOW!' : isHot ? 'SWING NOW!' : isMyBall ? 'BALL INCOMING…' : 'HOLD LIKE A RACKET'}
+              {isTossed
+                ? 'SMASH AT PEAK!'
+                : isServer
+                ? 'FLICK UP TO SERVE!'
+                : isSweet
+                ? 'SMASH NOW!'
+                : isHot
+                ? 'SWING NOW!'
+                : isMyBall
+                ? 'BALL INCOMING…'
+                : 'HOLD LIKE A RACKET'}
             </div>
             <p className="text-xs font-extrabold opacity-90 mt-2 max-w-xs">
               {lastSwingFeedback ||
-                (me?.lastCallout
+                (isServer
+                  ? isTossed
+                    ? 'Whip racket forward at the top of the toss for a 118 MPH Rocket Serve!'
+                    : 'Flick your phone up to toss the ball — then swing to serve!'
+                  : me?.lastCallout
                   ? String(me.lastCallout)
-                  : 'Swing Early/Left = Cross-Court · Late/Right = Down the Line · Twist = Topspin/Slice · Flick Up = Lob!')}
+                  : 'Move right = Forehand · Move left = Backhand · Twist = Topspin/Slice · Flick Up = Lob!')}
             </p>
             <div className="w-48 h-2.5 rounded-full bg-black/35 overflow-hidden mt-3 border border-white/25">
               <div
@@ -839,7 +987,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               className="tactile-btn btn-3d-emerald flex-1 rounded-3xl font-display text-3xl font-black flex flex-col items-center justify-center gap-2"
             >
               <TennisRacketSvg hot />
-              <span>SWING!</span>
+              <span>{isTossed ? 'SMASH SERVE!' : isServer ? 'TOSS SERVE!' : 'SWING!'}</span>
             </button>
             <button
               data-testid="tennis-lob-btn"
@@ -1619,12 +1767,169 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 12. MOTION-FIRST BAT / TUG / QUICK DRAW + GIFT STACK DROP
+  // 12. MOTION-FIRST BAT (1-AT-A-TIME WII BASEBALL) / TUG / QUICK DRAW + GIFT STACK DROP
   // ======================================================
+  if (layout === 'swing') {
+    const batters = (snapshot.state.batters as Array<Record<string, unknown>>) || [];
+    const activeBatterId = String(snapshot.state.activeBatterId ?? player.id);
+    const onDeckId = String(snapshot.state.onDeckId ?? '');
+    const isMyAtBat = !snapshot.state.activeBatterId || activeBatterId === player.id;
+    const activeBatter = batters.find((b) => b.playerId === activeBatterId) ?? batters[0];
+    const isPitchHot = isMyAtBat && Boolean(snapshot.state.inZone);
+    const isSweet = isMyAtBat && Boolean(snapshot.state.sweetSpot);
+    const stage = String(snapshot.state.stage || 'pitch');
+
+    if (!isMyAtBat && activeBatter) {
+      const isNext = onDeckId === player.id;
+      return (
+        <div data-testid="baseball-spectator-card" className="controller-surface flex-1 flex flex-col justify-between p-4 gap-3">
+          <div className="glass-dark rounded-2xl p-3 flex items-center justify-between text-xs font-black">
+            <span className={isNext ? 'text-amber-300 animate-pulse' : 'text-sky-300'}>
+              {isNext ? 'ON DECK — YOU BAT NEXT!' : 'DUGOUT · WATCH TV'}
+            </span>
+            <span>
+              Pitch {String(snapshot.state.pitchNumber ?? 1)}/{String(snapshot.state.totalPitches ?? 5)}
+            </span>
+          </div>
+
+          <div className="flex-1 rounded-[2rem] wii-chassis border-2 border-white/22 flex flex-col items-center justify-center text-center p-6 gap-3">
+            <div
+              className="w-16 h-16 rounded-full border-4 border-white shadow-xl flex items-center justify-center font-display font-black text-2xl"
+              style={{ backgroundColor: String(activeBatter.color || '#F59E0B') }}
+            >
+              {String(activeBatter.name || 'B')[0]}
+            </div>
+            <div className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+              Now Batting on the Big Screen
+            </div>
+            <div className="font-display text-3xl font-black tracking-tight">
+              {String(activeBatter.name || 'Batter')}
+            </div>
+            <p className="text-xs font-bold opacity-85">
+              {Number(activeBatter.homeRuns ?? 0)} HR · Best {Number(activeBatter.bestFt ?? 0)} ft · {String(snapshot.state.pitchName || '')}
+            </p>
+            {Boolean(activeBatter.lastCallout) && (
+              <div className="px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 font-display font-black text-sm">
+                {String(activeBatter.lastCallout)}
+              </div>
+            )}
+            <button
+              type="button"
+              data-testid="spectator-cheer-btn"
+              onClick={() => {
+                vibrate(18);
+                sendInput({ type: 'cheer' });
+                showSwingFlash('CROWD CHEER SENT!');
+              }}
+              className="tactile-btn btn-3d-gold mt-2 px-7 py-3.5 rounded-2xl font-display font-black text-lg"
+            >
+              {lastSwingFeedback || 'CHEER!'}
+            </button>
+          </div>
+
+          {renderMotionFooter()}
+        </div>
+      );
+    }
+
+    const toggleHand = (hand: 'right' | 'left') => {
+      setBatHand(hand);
+      sendInput({ type: 'stance', hand });
+      vibrate(10);
+    };
+
+    return (
+      <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
+        <div className="py-2 px-3 rounded-xl glass-dark flex items-center justify-between gap-2 text-xs font-extrabold">
+          <div>
+            <span className="text-emerald-300">AT BAT · </span>
+            <span>
+              Pitch {String(snapshot.state.pitchNumber ?? 1)}/{String(snapshot.state.totalPitches ?? 5)}
+            </span>
+          </div>
+          <span className="text-amber-300 truncate">
+            {String(snapshot.state.pitchName ?? '')} {snapshot.state.pitchMph ? `${snapshot.state.pitchMph} MPH` : ''}
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            {(['right', 'left'] as const).map((hMode) => (
+              <button
+                key={hMode}
+                type="button"
+                data-testid={`bat-hand-${hMode}`}
+                onClick={() => toggleHand(hMode)}
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${
+                  batHand === hMode ? 'bg-amber-400 text-slate-950 border-white' : 'bg-white/10 border-white/20 text-white/80'
+                }`}
+              >
+                {hMode === 'right' ? 'R' : 'L'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!touchFallback ? (
+          <div
+            data-testid="motion-hero-surface"
+            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
+              isSweet
+                ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-rose-500 text-slate-950 border-white animate-pulse shadow-[0_0_42px_rgba(250,204,21,0.6)]'
+                : isPitchHot
+                ? 'bg-gradient-to-br from-emerald-400 to-amber-400 text-slate-950 border-white shadow-[0_0_32px_rgba(52,211,153,0.5)]'
+                : 'wii-chassis text-white border-white/22'
+            }`}
+          >
+            <div
+              className="transition-transform duration-75"
+              style={{
+                transform: `rotate(${motion.liveTilt.rawRollDeg * 0.9}deg) scale(${1 + motion.liveIntensity * 0.22})`,
+              }}
+            >
+              <SluggerBatSvg hot={isPitchHot} />
+            </div>
+            <div className="font-display text-3xl font-black mt-2">
+              {isSweet
+                ? 'CRUSH IT NOW!'
+                : isPitchHot
+                ? 'SWING BAT NOW!'
+                : stage === 'windup'
+                ? 'PITCHER WINDING UP…'
+                : 'HOLD LIKE A BAT!'}
+            </div>
+            <p className="text-xs font-bold opacity-90 mt-2 max-w-xs">
+              {lastSwingFeedback ||
+                'Your bat on the TV copies your phone live! Whip smoothly as the pitch enters the strike zone.'}
+            </p>
+            <div className="w-48 h-2.5 rounded-full bg-black/35 overflow-hidden mt-4 border border-white/25">
+              <div
+                className="h-full bg-white transition-all duration-75"
+                style={{ width: `${Math.round(motion.liveIntensity * 100)}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <button
+            data-testid="primary-action-btn"
+            onPointerDown={() => {
+              vibrate(isPitchHot ? 35 : 18);
+              sendInput({ type: 'swing', power: 0.9 });
+            }}
+            className={`tactile-btn flex-1 rounded-[2rem] font-display font-black text-3xl flex flex-col items-center justify-center gap-3 text-center p-6 ${
+              isPitchHot ? 'btn-3d-gold animate-pulse' : 'btn-3d-primary text-white'
+            }`}
+          >
+            <SluggerBatSvg hot={isPitchHot} />
+            <span>{isPitchHot ? 'SWING NOW!' : 'SWING BAT!'}</span>
+          </button>
+        )}
+
+        {renderMotionFooter()}
+      </div>
+    );
+  }
+
   const isDrawNow = layout === 'reflex' && snapshot.state.duelPhase === 'draw';
   const isGoldenTug = layout === 'tug' && Boolean(snapshot.state.goldenWindow);
-  const isPitchHot = layout === 'swing' && Boolean(snapshot.state.inZone);
-  const isHotNow = isDrawNow || isGoldenTug || isPitchHot;
+  const isHotNow = isDrawNow || isGoldenTug;
 
   const myTug =
     layout === 'tug'
@@ -1644,21 +1949,15 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         ? isDrawNow
           ? 'WHIP PHONE UP NOW!'
           : 'HOLD STILL AT YOUR HIP…'
-        : layout === 'tug'
-        ? isGoldenTug
-          ? 'YANK BACK NOW!'
-          : 'HOLD ROPE · WAIT FOR GOLD RING'
-        : isPitchHot
-        ? 'SWING BAT NOW!'
-        : 'HOLD LIKE A BASEBALL BAT!';
+        : isGoldenTug
+        ? 'YANK BACK NOW!'
+        : 'HOLD ROPE · WAIT FOR GOLD RING';
 
     const sub =
       lastSwingFeedback ||
       (layout === 'reflex'
         ? 'Don’t flinch on fake-outs — whip upward fast on DRAW!'
-        : layout === 'tug'
-        ? 'Yank your phone backward on every golden pulse for 2x Surge!'
-        : 'Whip your phone horizontally as the pitch crosses home plate!');
+        : 'Yank your phone backward on every golden pulse for 2x Surge!');
 
     return (
       <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
@@ -1671,14 +1970,6 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             {Number(myTug.team) === 0 ? 'LEFT SQUAD' : 'RIGHT SQUAD'} · Heat {String(snapshot.state.heat ?? 1)}/3
           </div>
         )}
-        {layout === 'swing' && (
-          <div className="py-2 px-4 rounded-xl glass-dark flex items-center justify-between text-xs font-extrabold">
-            <span>
-              Pitch {String(snapshot.state.pitchNumber ?? 1)}/{String(snapshot.state.totalPitches ?? 8)}
-            </span>
-            <span className="text-amber-300">{String(snapshot.state.pitchName ?? '')}</span>
-          </div>
-        )}
 
         <div
           data-testid="motion-hero-surface"
@@ -1688,9 +1979,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               : 'wii-chassis text-white border-white/22'
           }`}
         >
-          {layout === 'swing' ? (
-            <SluggerBatSvg hot={isPitchHot} />
-          ) : layout === 'tug' ? (
+          {layout === 'tug' ? (
             <TugRopeSvg golden={isGoldenTug} />
           ) : (
             <QuickDrawCrestSvg drawNow={isDrawNow} />

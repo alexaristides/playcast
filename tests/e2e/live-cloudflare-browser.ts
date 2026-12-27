@@ -35,21 +35,23 @@ async function main() {
       });
     }
 
-    // 1. Join P1 ALONE and verify live 1-Player Solo Practice Mode directly on fun.geniustechnologies.uk!
+    // 1. Join P1 ALONE and verify live 1-Player Solo Practice Baseball (with Coach pitching!) on fun.geniustechnologies.uk!
     await p1.goto(`https://fun.geniustechnologies.uk/play/${code}`, { waitUntil: 'networkidle' });
     await p1.getByTestId('player-name-input').fill('Alex');
     await p1.getByTestId('join-submit-btn').click();
     await tv.getByText('Solo Practice Ready!').waitFor({ state: 'visible', timeout: 10000 });
 
     await p1.getByTestId('phone-practice-tab').click();
-    await p1.getByTestId('phone-practice-tennis').click();
+    await p1.getByTestId('phone-practice-homerun').click();
     await tv.getByTestId('practice-hud-badge').waitFor({ state: 'visible', timeout: 10000 });
     await tv.getByTestId('restart-practice-btn').waitFor({ state: 'visible', timeout: 6000 });
+    await tv.waitForTimeout(1600);
+    await tv.screenshot({ path: 'test-artifacts/live-cf-tv-solo-baseball.png' });
     await tv.locator('button[title="Exit to Lobby"]').first().click();
     await tv.getByText('Players (1/8)').waitFor({ state: 'visible', timeout: 8000 });
-    console.log('LIVE CLOUDFLARE 1-PLAYER SOLO PRACTICE OK!');
+    console.log('LIVE CLOUDFLARE 1-PLAYER SOLO PRACTICE BASEBALL OK!');
 
-    // 2. Join P2 and verify 2-player Bowling live!
+    // 2. Join P2 and verify 1-at-a-time 2-player Bowling live!
     await p2.goto(`https://fun.geniustechnologies.uk/play/${code}`, { waitUntil: 'networkidle' });
     await p2.getByTestId('player-name-input').fill('Santa');
     await p2.getByTestId('join-submit-btn').click();
@@ -58,17 +60,19 @@ async function main() {
     await tv.screenshot({ path: 'test-artifacts/live-cf-tv-lobby.png' });
 
     await tv.getByText('10-Pin Bowling').click();
-    await tv.getByRole('button', { name: /Skip/ }).click().catch(() => {});
-    // Sensorless desktop Chrome automatically falls back to touch swipe pad; handsets show motion grip
+    await tv.getByRole('button', { name: /Start now/ }).click().catch(() => {});
+    // P1 is active bowler; P2 waits in bowling spectator lounge!
     await p1
       .locator('[data-testid="bowling-motion-grip"], [data-testid="bowling-swipe-pad"]')
       .first()
       .waitFor({ state: 'visible', timeout: 10000 });
+    await p2.getByTestId('bowling-spectator-card').waitFor({ state: 'visible', timeout: 10000 });
     await tv.waitForTimeout(300);
     await tv.screenshot({ path: 'test-artifacts/live-cf-tv-bowling.png' });
     await p1.screenshot({ path: 'test-artifacts/live-cf-phone-bowling.png' });
+    await p2.screenshot({ path: 'test-artifacts/live-cf-phone-bowling-spectator.png' });
 
-    console.log('LIVE CHROME CLOUDFLARE TV + SOLO PRACTICE + 2P BOWLING OK! Errors:', errors.length);
+    console.log('LIVE CHROME CLOUDFLARE TV + SOLO PRACTICE BASEBALL + 1-AT-A-TIME BOWLING OK! Errors:', errors.length);
     if (errors.length > 0) throw new Error(errors.join('\n'));
   } finally {
     await browser.close();

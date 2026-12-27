@@ -29,6 +29,7 @@ import { HowToPlayButton, HowToPlaySheet } from './HowToPlay';
 import { MotionCalibrationSheet } from './MotionCalibrationSheet';
 import {
   detectMobilePlatform,
+  getMotionStatus,
   requestMotionPermissionsFromGesture,
   restoreMotionPermission,
   useMotionController,
@@ -274,6 +275,10 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
   const sendControl = (event: string, payload?: Record<string, unknown>) => {
     vibrate(15);
+    // Any tap launching or restarting a game is a valid iOS user gesture: unlock Wii Motion automatically!
+    if (getMotionStatus() === 'prompt' && event.startsWith('control:start')) {
+      void requestMotionPermissionsFromGesture();
+    }
     getSocket().emit(event, payload ?? {}, (resp?: { ok?: boolean; error?: string }) => {
       if (resp && resp.ok === false && resp.error) {
         setJoinError(resp.error);
@@ -677,7 +682,10 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 {joinedPlayer.isVip && (
                   <button
                     type="button"
-                    onClick={() => setVipPanel('practice')}
+                    onClick={() => {
+                      if (getMotionStatus() === 'prompt') void requestMotionPermissionsFromGesture();
+                      setVipPanel('practice');
+                    }}
                     className="tactile-btn btn-3d-emerald w-full mt-3 py-2.5 px-4 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-1.5"
                   >
                     <Target className="w-4 h-4" />

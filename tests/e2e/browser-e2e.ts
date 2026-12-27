@@ -139,17 +139,16 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
 
   switch (gameId) {
     case 'bowling': {
-      // Test Motion-First Wii Bowling B-Trigger Grip: tilt to aim, HOLD grip, swing forward & release!
+      // 1-at-a-time Wii Sports Bowling: p0 is active bowler with live motion grip; waiting phones show spectator lounge!
       await p0.getByTestId('bowling-motion-grip').waitFor({ state: 'visible', timeout: 5000 });
-      // The last phone has no motion sensors: it must switch itself to touch controls.
+      await p1.getByTestId('bowling-spectator-card').waitFor({ state: 'visible', timeout: 5000 });
+      // The last phone has no motion sensors: its footer chip must still report touch-on cleanly.
       const sensorless = phones[phones.length - 1];
-      await sensorless.getByTestId('bowling-swipe-pad').waitFor({ state: 'visible', timeout: 5000 });
-      const chip = (await sensorless.getByTestId('motion-status-chip').textContent()) ?? '';
-      if (!/touch on/i.test(chip)) throw new Error(`Sensor-less phone should say touch is on, got "${chip}"`);
+      await sensorless.getByTestId('bowling-spectator-card').waitFor({ state: 'visible', timeout: 5000 });
+      await sensorless.getByTestId('motion-status-chip').filter({ hasText: /touch on/i }).waitFor({ state: 'visible', timeout: 5000 });
       await fireSyntheticTilt(p0, 14);
-      for (const p of phones.slice(0, 4)) {
-        await holdGripAndSwing(p, 'bowling-motion-grip', { ax: 1, ay: 22, az: 10, rotBeta: 300, rotGamma: 160 });
-      }
+      await holdGripAndSwing(p0, 'bowling-motion-grip', { ax: 1, ay: 22, az: 10, rotBeta: 300, rotGamma: 160 });
+      await p1.getByTestId('spectator-cheer-btn').click();
       break;
     }
     case 'tennis': {
@@ -176,10 +175,19 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
       await holdGripAndSwing(p1, 'golf-motion-club', { ax: -2, ay: 16, az: 5, rotBeta: 210 });
       break;
     }
-    case 'homerun':
+    case 'homerun': {
+      // 1-at-a-time Wii Sports Baseball: p0 is active batter with R/L stance toggle & live bat; p1 waits on deck!
+      await p0.getByTestId('motion-hero-surface').waitFor({ state: 'visible', timeout: 5000 });
+      await p1.getByTestId('baseball-spectator-card').waitFor({ state: 'visible', timeout: 5000 });
+      await p0.getByTestId('bat-hand-left').click();
+      await p0.getByTestId('bat-hand-right').click();
+      await fireSyntheticMotionSwing(p0, { ax: 18, ay: 14, rotAlpha: -290, rotBeta: 240 });
+      await p1.getByTestId('spectator-cheer-btn').click();
+      break;
+    }
     case 'tugofwar':
     case 'reflex': {
-      // Pure Motion-First Bat / Tug / Quick Draw!
+      // Pure Motion-First Tug / Quick Draw!
       await p0.getByTestId('motion-hero-surface').waitFor({ state: 'visible', timeout: 5000 });
       for (const p of phones.slice(0, 4)) {
         await fireSyntheticMotionSwing(p, { ax: 18, ay: 14, rotAlpha: -290, rotBeta: 240 });
@@ -349,7 +357,8 @@ async function verifyHowToPlay(
     const waited = (Date.now() - startedAt) / 1000;
     if (waited > 11) throw new Error(`Ready did not shorten the countdown (${waited.toFixed(1)} s)`);
     await phones[0].getByTestId('bowling-motion-grip').waitFor({ state: 'visible', timeout: 4000 });
-    await phones[1].getByTestId('bowling-swipe-pad').waitFor({ state: 'visible', timeout: 4000 });
+    await phones[1].getByTestId('bowling-spectator-card').waitFor({ state: 'visible', timeout: 4000 });
+    await phones[1].getByTestId('motion-status-chip').filter({ hasText: /touch on/i }).waitFor({ state: 'visible', timeout: 5000 });
 
     // The instructions are one tap away during the game too.
     await phones[1].getByTestId('how-to-play-btn').click();

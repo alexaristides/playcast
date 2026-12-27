@@ -20,30 +20,30 @@ export interface GameInstructions {
 
 export const GAME_INSTRUCTIONS: Record<GameId, GameInstructions> = {
   bowling: {
-    goal: 'Knock down as many pins as you can in 4 frames. Everyone bowls at once on their own lane.',
-    hold: 'Hold the phone in your bowling hand, thumb on the screen. The ball on the TV follows your arm.',
+    goal: 'Take turns 1 at a time on the full-screen alley and knock down as many pins as you can.',
+    hold: 'Hold the phone in your bowling hand, thumb on the screen. Your bowler’s arm copies your swing live on TV.',
     motion: [
-      'Tilt the phone left or right (or tap ◀ ▶) to line up your shot.',
-      'Press and hold the ball with your thumb.',
-      'Swing your arm back, then forward, and lift your thumb to let go. Twist your wrist for a hook.',
+      'When it is your turn, tilt the phone left or right (or tap ◀ ▶) to line up your shot.',
+      'Press and hold the ball with your thumb to ready your stance.',
+      'Swing your arm back, then forward, and lift your thumb at the front to let go. Twist your wrist to hook.',
     ],
     touch: [
-      'Slide the aim bar or tap ◀ ▶ to line up your shot.',
+      'When it is your turn, slide the aim bar or tap ◀ ▶ to line up your shot.',
       'Pick Left Hook, Straight or Right Hook.',
       'Swipe up on the ball to bowl. A faster swipe rolls harder.',
     ],
   },
   tennis: {
-    goal: 'Hit the ball back when it reaches the glowing ring on your side. Good timing scores more.',
-    hold: 'Hold the phone like a racket handle. The racket on the TV copies your hand as you move.',
+    goal: 'Toss to serve, then return the ball when it reaches your glowing ring. Good timing scores more.',
+    hold: 'Hold the phone like a racket. Move right for forehand, left for backhand — the TV mirrors you live.',
     motion: [
-      'Watch the TV. When the ball reaches your glowing ring, swing the phone like a racket.',
-      'Swing a little early to hit cross-court, a little late to go down the line.',
-      'Flick upward for a high lob. One clean swing per ball: wild swinging locks your racket.',
+      'When serving, flick your phone up to toss the ball, then swing at the peak for a Rocket Serve.',
+      'Watch the bounce on the TV. Swing cleanly as the ball enters your glowing ring.',
+      'Swing early to go cross-court, late down the line, or flick up for a High Lob.',
     ],
     touch: [
-      'Pick Cross Left, Center or Cross Right.',
-      'Tap the big SWING pad when the ball reaches your glowing ring.',
+      'Tap TOSS SERVE then SMASH SERVE when it is your serve.',
+      'Pick Cross Left, Center or Cross Right, then tap SWING! as the ball reaches your ring.',
       'Tap HIGH LOB SHOT to send it over their heads. Mashing locks your racket.',
     ],
   },
@@ -76,17 +76,17 @@ export const GAME_INSTRUCTIONS: Record<GameId, GameInstructions> = {
     ],
   },
   homerun: {
-    goal: 'Smash 8 pitches as far as you can. Perfect timing is a home run.',
-    hold: 'Grip the bottom of the phone like a bat, screen facing you. The bat on the TV copies your hands.',
+    goal: 'Step up to home plate 1 player at a time and crush pitches for massive Home Runs!',
+    hold: 'Grip the phone like a bat. The bat on the TV copies your hands live (tap R or L for handedness).',
     motion: [
-      'Watch the pitch fly in on the TV.',
-      'Swing the phone sideways like a bat as the ball reaches the glowing plate.',
-      'Wait for it: a swing that is too early misses the pitch.',
+      'When it is your turn at bat, watch the pitcher wind up on the TV.',
+      'Swing the phone smoothly through the glowing strike zone as the ball crosses home plate.',
+      'Harder, better-timed swings launch 500ft Moonshots! Wait for it — early swings miss.',
     ],
     touch: [
-      'Watch the pitch fly in on the TV.',
-      'Tap SWING BAT! as the ball reaches the glowing plate.',
-      'Wait for it: a tap that is too early misses the pitch.',
+      'When it is your turn at bat, watch the pitch zoom from the mound on the TV.',
+      'Tap SWING BAT! as the ball enters the glowing strike zone.',
+      'Wait for it — tapping too early misses the pitch.',
     ],
   },
   bumper: {
