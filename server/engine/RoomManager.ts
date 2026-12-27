@@ -27,6 +27,10 @@ import { createGame } from './GameRegistry.js';
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 8;
+/** Server simulation + broadcast interval (~30 Hz). Every tick uses real elapsed dt. */
+const TICK_INTERVAL_MS = 33;
+/** A Continue arriving this soon after the final podium appeared is a duplicate tap, not a decision. */
+const MODE_RESULTS_CONTINUE_GUARD_MS = 800;
 
 interface PlayerInternal extends PlayerProfile {
   socketId: string | null;
@@ -37,11 +41,29 @@ export interface RoomCallbacks {
   onRoomState: (code: string, snapshot: RoomSnapshot) => void;
   onGameState: (code: string, snapshot: GameSnapshot) => void;
   onLobbyReaction: (code: string, reaction: LobbyReactionEvent) => void;
+  /**
+   * Send one message straight to particular connections (the TV screens), outside the game tick.
+   * Optional: without it the live "phone mirror" on the TV is simply off.
+   */
+  sendTo?: (socketIds: Iterable<string>, event: string, payload: unknown) => void;
 }
+
+/** A player's live phone pose is relayed at most this often (the phone sends 30 to 60 a second). */
+const POSE_MIN_INTERVAL_MS = 10;
+/**
+ * Delay inside the screen itself, on top of the network: about half a game step waiting to be sent,
+ * a frame for the browser to draw it, and a typical television's own picture processing.
+ */
+const SCREEN_DELAY_SEC = 0.1;
+/** Assumed round trip for a client that has not reported one yet, ms. */
+const DEFAULT_RTT_MS = 60;
+const MAX_REPORTED_RTT_MS = 400;
 
 class PartyRoom {
   public readonly code: string;
   public hostSocketIds = new Set<string>();
+  private hostRttMs = new Map<string, number>();
+  private playerRttMs = new Map<string, number>();
   public theme: PartyTheme = 'christmas';
   public phase: RoomPhase = 'lobby';
   public mode: PartyModeType = 'quickplay';
@@ -62,6 +84,8 @@ class PartyRoom {
   private gameDurationOverride?: number;
   private practiceCoachId: string | null = null;
   private lastPracticeGameId: GameId | null = null;
+  /** When the final podium appeared: a duplicate Continue right after it must not skip the podium. */
+  private modeResultsShownAt = 0;
 
   constructor(
     code: string,
@@ -135,6 +159,8 @@ class PartyRoom {
           existing.hatId = params.hatId;
         }
         this.activeGame?.updatePlayerConnection(existing.id, true);
+        // Board keeps its own roster: tell it this phone is back (and give it a full turn timer).
+        this.board?.setPlayerConnected(existing.id, true);
         this.ensureVip();
         this.emitRoomState();
         const { socketId: _s, token, ...pub } = existing;
@@ -220,8 +246,11 @@ class PartyRoom {
       return { ok: false, error: 'Room already has 8 players' };
     }
     this.touch();
+    // Bots are stored as "<Name> 🤖", so compare against the decorated name too (every bot used to be "Elfie").
     const usedNames = new Set(this.players.map((p) => p.name.toLowerCase()));
-    const botName = BOT_NAMES.find((n) => !usedNames.has(n.toLowerCase())) ?? `Bot ${this.players.length + 1}`;
+    const botName =
+      BOT_NAMES.find((n) => !usedNames.has(n.toLowerCase()) && !usedNames.has(`${n} 🤖`.toLowerCase())) ??
+      `Bot ${this.players.length + 1}`;
     const usedColors = new Set(this.players.map((p) => p.color));
     const color = PLAYER_COLORS.find((c) => !usedColors.has(c.hex)) ?? PLAYER_COLORS[this.players.length % PLAYER_COLORS.length];
     const avatar = AVATAR_OPTIONS[this.players.length % AVATAR_OPTIONS.length];
@@ -258,6 +287,8 @@ class PartyRoom {
     if (idx < 0) return false;
     const realIdx = botId ? idx : this.players.length - 1 - idx;
     this.players.splice(realIdx, 1);
+    this.board?.syncPlayers(this.getPublicPlayers());
+    this.cup?.syncPlayers(this.getPublicPlayers());
     this.emitRoomState();
     return true;
   }
@@ -267,17 +298,22 @@ class PartyRoom {
     if (idx < 0) return false;
     this.players.splice(idx, 1);
     this.ensureVip();
+    this.board?.syncPlayers(this.getPublicPlayers());
+    this.cup?.syncPlayers(this.getPublicPlayers());
     this.emitRoomState();
     return true;
   }
 
   public disconnectSocket(socketId: string): void {
     this.hostSocketIds.delete(socketId);
+    this.hostRttMs.delete(socketId);
     const p = this.players.find((pl) => pl.socketId === socketId);
     if (!p) return;
     p.connected = false;
     p.socketId = null;
     this.activeGame?.updatePlayerConnection(p.id, false);
+    // Board keeps its own roster: a dropped phone must be auto-rolled quickly, not waited on.
+    this.board?.setPlayerConnected(p.id, false);
     this.ensureVip();
     this.emitRoomState();
   }
@@ -496,6 +532,66 @@ class PartyRoom {
     this.activeGame.handleInput(playerId, packet);
   }
 
+  /** A phone tapped "Ready" on the how-to-play screen; the game starts early once everyone has. */
+  private lastPoseAt = new Map<string, number>();
+
+  /**
+   * Live pose of a player's phone ([axis xyz, screen xyz, sender clock]), passed straight on to the TV
+   * so the bat / racket / club there copies the hand. It skips the game tick on purpose: every
+   * millisecond of delay is visible. The game itself never reads it.
+   */
+  public handlePlayerPose(playerId: string, raw: unknown): void {
+    if (!this.activeGame || (this.phase !== 'game_intro' && this.phase !== 'playing')) return;
+    if (!this.callbacks.sendTo || this.hostSocketIds.size === 0) return;
+    if (!Array.isArray(raw) || raw.length !== 7) return;
+    const p: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      const v = raw[i];
+      if (typeof v !== 'number' || !Number.isFinite(v)) return;
+      const limit = i < 6 ? 1000 : 60000;
+      p.push(Math.max(i < 6 ? -limit : 0, Math.min(limit, Math.round(v))));
+    }
+    const now = Date.now();
+    if (now - (this.lastPoseAt.get(playerId) ?? 0) < POSE_MIN_INTERVAL_MS) return;
+    this.lastPoseAt.set(playerId, now);
+    this.callbacks.sendTo(this.hostSocketIds, 'game:pose', { id: playerId, p });
+  }
+
+  /** A client's own measurement of its round trip to this server, sent with its heartbeat. */
+  public noteLatency(socketId: string, raw: unknown): void {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return;
+    const rtt = Math.min(MAX_REPORTED_RTT_MS, raw);
+    if (this.hostSocketIds.has(socketId)) {
+      this.hostRttMs.set(socketId, rtt);
+      return;
+    }
+    const player = this.getPlayerBySocket(socketId);
+    if (player) this.playerRttMs.set(player.id, rtt);
+  }
+
+  /**
+   * Seconds between the game changing here and this player's reaction to it arriving back: the trip
+   * to the TV, the TV drawing it, and the trip back from the phone. Timing games judge a swing
+   * against the game as it stood this long ago (see BaseGame.lagFor).
+   */
+  public inputLagSec(playerId: string): number {
+    const phone = this.playerRttMs.get(playerId) ?? DEFAULT_RTT_MS;
+    let screen = DEFAULT_RTT_MS;
+    if (this.hostRttMs.size > 0) {
+      // With several screens open nobody can know which one this player is watching: take the middle.
+      const all = [...this.hostRttMs.values()].sort((a, b) => a - b);
+      screen = all[Math.floor(all.length / 2)];
+    }
+    // Half of each round trip is one leg: server to TV, and phone to server.
+    return SCREEN_DELAY_SEC + (phone + screen) / 2000;
+  }
+
+  public handlePlayerReady(playerId: string): void {
+    if (!this.activeGame || this.phase !== 'game_intro') return;
+    this.touch();
+    this.activeGame.markReady(playerId);
+  }
+
   public skipIntro(): void {
     if (this.activeGame && this.phase === 'game_intro') {
       this.activeGame.skipIntro();
@@ -512,14 +608,24 @@ class PartyRoom {
       return;
     }
 
-    if (this.phase !== 'game_results') {
+    // The final podium's Continue button goes back to the lobby — but not if this is just the
+    // second half of the double tap that revealed the podium a moment ago.
+    if (this.phase === 'mode_results') {
+      if (Date.now() - this.modeResultsShownAt < MODE_RESULTS_CONTINUE_GUARD_MS) return;
       this.returnToLobby();
       return;
     }
 
+    // Continue only means something on a results screen. A duplicate / late Continue (double tap,
+    // or TV + VIP phone both pressing it) arrives after the phase already advanced: ignore it so it
+    // can never wipe a cup or board in progress. Leaving early has its own explicit control
+    // (`control:return_lobby`).
+    if (this.phase !== 'game_results') return;
+
     if (this.mode === 'board' && this.board) {
       if (this.board.subPhase === 'finished') {
         this.modeResults = this.board.buildFinalResults();
+        this.modeResultsShownAt = Date.now();
         this.phase = 'mode_results';
         this.stopLoop();
         this.emitRoomState();
@@ -534,6 +640,7 @@ class PartyRoom {
     if ((this.mode === 'cup' || this.mode === 'shuffle') && this.cup) {
       if (!this.cup.isShuffle && this.cup.currentIndex >= this.cup.gameIds.length) {
         this.modeResults = this.cup.buildFinalResults();
+        this.modeResultsShownAt = Date.now();
         this.phase = 'mode_results';
         this.stopLoop();
         this.emitRoomState();
@@ -547,11 +654,14 @@ class PartyRoom {
   }
 
   public replayLastGame(): void {
-    if (!this.lastGameResults) return;
+    // "Play Again" / "Practice Again" only exists on quick-play or practice results. Anywhere else
+    // (a stray / late packet during a cup or board) must never silently replace the running mode.
+    if (this.phase !== 'game_results' || !this.lastGameResults) return;
     if (this.mode === 'practice') {
       this.startPracticeGame(this.lastGameResults.gameId);
       return;
     }
+    if (this.mode !== 'quickplay') return;
     this.startQuickGame(this.lastGameResults.gameId);
   }
 
@@ -560,6 +670,7 @@ class PartyRoom {
     this.activeGame = null;
     this.stopLoop();
     this.modeResults = this.cup.buildFinalResults();
+    this.modeResultsShownAt = Date.now();
     this.phase = 'mode_results';
     this.emitRoomState();
   }
@@ -585,6 +696,7 @@ class PartyRoom {
       introDuration: overrides?.introDuration ?? this.introDurationOverride,
       durationOverride: overrides?.durationOverride ?? this.gameDurationOverride,
     });
+    this.activeGame.setLagProvider((playerId) => this.inputLagSec(playerId));
     this.activeGame.init();
     this.lastGameResults = null;
     this.phase = this.activeGame.phase === 'intro' ? 'game_intro' : 'playing';
@@ -596,7 +708,7 @@ class PartyRoom {
   private startLoop(): void {
     this.stopLoop();
     this.lastTickAt = Date.now();
-    this.tickTimer = setInterval(() => this.tick(), 50);
+    this.tickTimer = setInterval(() => this.tick(), TICK_INTERVAL_MS);
   }
 
   private stopLoop(): void {

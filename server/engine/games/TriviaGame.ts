@@ -29,6 +29,15 @@ const QUESTION_BANK: TriviaQuestion[] = [
   { category: 'Music', q: 'How many golden rings are given in "The Twelve Days of Christmas"?', choices: ['Three', 'Four', 'Five', 'Six'], answer: 2 },
 ];
 
+/**
+ * Round pacing. Six questions must ALWAYS fit inside the 65 s game clock even when somebody never
+ * answers: 6 x (8.0 + 2.4) = 62.4 s. (It used to be 6 x 11.4 = 68.4 s, so one idle phone meant the
+ * 2x final question was cut off by the clock and never scored.)
+ */
+const QUESTION_COUNT = 6;
+export const TRIVIA_QUESTION_SECONDS = 8.0;
+export const TRIVIA_REVEAL_SECONDS = 2.4;
+
 interface QuizPlayer {
   playerId: string;
   picked: number | null;
@@ -41,12 +50,12 @@ export class TriviaGame extends BaseGame {
   private questions: TriviaQuestion[] = [];
   private qIdx = 0;
   private quizPhase: 'question' | 'reveal' = 'question';
-  private phaseTimer = 9.5;
+  private phaseTimer = TRIVIA_QUESTION_SECONDS;
   private quizPlayers: Record<string, QuizPlayer> = {};
 
   protected onInit(): void {
     const shuffled = [...QUESTION_BANK].sort(() => Math.random() - 0.5);
-    this.questions = shuffled.slice(0, 6);
+    this.questions = shuffled.slice(0, QUESTION_COUNT);
     for (const p of this.players) {
       this.quizPlayers[p.id] = {
         playerId: p.id,
@@ -62,7 +71,7 @@ export class TriviaGame extends BaseGame {
   private startQuestion(idx: number): void {
     this.qIdx = idx;
     this.quizPhase = 'question';
-    this.phaseTimer = 9.0;
+    this.phaseTimer = TRIVIA_QUESTION_SECONDS;
     for (const qp of Object.values(this.quizPlayers)) {
       qp.picked = null;
       qp.pickedAt = 0;
@@ -91,7 +100,10 @@ export class TriviaGame extends BaseGame {
     this.phaseTimer -= dt;
 
     if (this.quizPhase === 'question') {
-      const allAnswered = Object.values(this.quizPlayers).every((q) => q.picked !== null);
+      // Only phones that are actually connected can hold the question open: a dropped phone
+      // must not make every question run to the full timer.
+      const waitingOn = Object.values(this.quizPlayers).filter((q) => this.playerMap.get(q.playerId)?.connected !== false);
+      const allAnswered = waitingOn.length > 0 && waitingOn.every((q) => q.picked !== null);
       if (allAnswered || this.phaseTimer <= 0) {
         this.revealAnswer();
       }
@@ -109,7 +121,7 @@ export class TriviaGame extends BaseGame {
 
   private revealAnswer(): void {
     this.quizPhase = 'reveal';
-    this.phaseTimer = 2.4;
+    this.phaseTimer = TRIVIA_REVEAL_SECONDS;
     const q = this.questions[this.qIdx];
     const mult = this.qIdx === this.questions.length - 1 ? 2 : 1;
     let rightCount = 0;
@@ -135,11 +147,17 @@ export class TriviaGame extends BaseGame {
     if (this.quizPhase !== 'question' || !pulse) return;
     const qp = this.quizPlayers[botId];
     if (!qp || qp.picked !== null) return;
-    if (this.phaseTimer < 7.5 && Math.random() < 0.45) {
+    if (this.phaseTimer < TRIVIA_QUESTION_SECONDS - 1.5 && Math.random() < 0.45) {
       const q = this.questions[this.qIdx];
       const choice = Math.random() < 0.72 ? q.answer : randInt(0, 3);
       this.handleInput(botId, { type: 'answer', choice });
     }
+  }
+
+  protected onFinish(): void {
+    // Safety net: if the game clock ever expires while a question is still open (heavy lag, a
+    // shortened test duration), the answers already locked in are still scored.
+    if (this.quizPhase === 'question') this.revealAnswer();
   }
 
   protected getPlayerStatText(playerId: string): string {

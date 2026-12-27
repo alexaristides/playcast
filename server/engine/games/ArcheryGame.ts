@@ -23,7 +23,16 @@ interface ArrowFlight {
   progress: number; // 0..1
   landed: boolean;
   points: number;
+  /** Set when the arrow lands in the target face: it then rides along with the moving target. */
+  stuck: boolean;
+  stuckDx: number;
+  stuckDy: number;
 }
+
+/** After the last arrow lands (or the clock runs out) the round lingers this long so the hit can be seen. */
+const ROUND_END_PAUSE_SEC = 1.1;
+/** Radius of the straw target backing the TV draws; arrows inside it stick to the target. */
+const TARGET_FACE_RADIUS = 0.405;
 
 export class ArcheryGame extends BaseGame {
   private archers: Record<string, ArcherState> = {};
@@ -32,6 +41,7 @@ export class ArcheryGame extends BaseGame {
   private round = 1;
   private readonly maxRounds = 3;
   private roundTimer = 17;
+  private roundEndPause = 0;
   private targetX = 0; // -0.5..0.5
   private targetY = 0;
   private windX = 0;
@@ -57,6 +67,7 @@ export class ArcheryGame extends BaseGame {
   private setupRound(roundNum: number): void {
     this.round = roundNum;
     this.roundTimer = 16.5;
+    this.roundEndPause = 0;
     this.arrows = [];
     const windScale = roundNum === 1 ? 0.14 : roundNum === 2 ? 0.26 : 0.36;
     this.windX = randRange(-windScale, windScale);
@@ -89,6 +100,7 @@ export class ArcheryGame extends BaseGame {
     }
 
     if (packet.type === 'shoot' || packet.type === 'action') {
+      if (this.roundEndPause > 0) return; // round is over — arrows are being admired
       if (packet.x !== undefined) a.aimX = clamp(safeNumber(packet.x, a.aimX), -0.95, 0.95);
       if (packet.y !== undefined) a.aimY = clamp(safeNumber(packet.y, a.aimY), -0.85, 0.85);
       const power = clamp(safeNumber(packet.tension, a.tension || 0.9), 0.35, 1.0);
@@ -113,6 +125,9 @@ export class ArcheryGame extends BaseGame {
         progress: 0,
         landed: false,
         points: 0,
+        stuck: false,
+        stuckDx: 0,
+        stuckDy: 0,
       });
       this.playerStatus[playerId] = a.arrowsLeft > 0 ? `${a.arrowsLeft} Arrow Left` : 'Arrows Fired!';
       this.emitSound('whoosh');
@@ -120,7 +135,7 @@ export class ArcheryGame extends BaseGame {
   }
 
   protected onTick(dt: number): void {
-    this.roundTimer -= dt;
+    if (this.roundEndPause <= 0) this.roundTimer -= dt;
 
     // Move target based on round difficulty
     if (this.round === 1) {
@@ -151,15 +166,31 @@ export class ArcheryGame extends BaseGame {
       }
     }
 
+    // End-of-round beat: hold the scene so the final arrow is seen landing before the round (or game) flips.
+    if (this.roundEndPause > 0) {
+      this.roundEndPause -= dt;
+      if (this.roundEndPause <= 0) {
+        this.roundEndPause = 0;
+        if (this.round >= this.maxRounds) {
+          this.forceFinish();
+        } else {
+          this.setupRound(this.round + 1);
+        }
+      }
+      return;
+    }
+
     const allShot = Object.values(this.archers).every((a) => a.arrowsLeft <= 0);
     const allLanded = this.arrows.every((ar) => ar.landed);
 
     if ((allShot && allLanded && this.roundTimer < 14.5) || this.roundTimer <= 0) {
-      if (this.round >= this.maxRounds) {
-        this.forceFinish();
-      } else {
-        this.setupRound(this.round + 1);
+      this.roundEndPause = ROUND_END_PAUSE_SEC;
+      for (const a of Object.values(this.archers)) {
+        a.drawing = false;
+        a.tension = 0;
       }
+      this.hudMessage =
+        this.round >= this.maxRounds ? 'Final arrows are in!' : `Round ${this.round}/${this.maxRounds} complete!`;
     }
   }
 
@@ -179,6 +210,12 @@ export class ArcheryGame extends BaseGame {
     }
 
     const dist = Math.hypot(arrow.endX - this.targetX, arrow.endY - this.targetY);
+    if (dist <= TARGET_FACE_RADIUS) {
+      // Pin the arrow to the target face so it keeps riding the target as it sways.
+      arrow.stuck = true;
+      arrow.stuckDx = arrow.endX - this.targetX;
+      arrow.stuckDy = arrow.endY - this.targetY;
+    }
     let pts = 0;
     if (dist <= 0.065) {
       pts = 100;
@@ -257,16 +294,22 @@ export class ArcheryGame extends BaseGame {
           lastHitText: a.lastHitText,
         };
       }),
-      arrows: this.arrows.map((ar) => ({
-        id: ar.id,
-        playerId: ar.playerId,
-        color: ar.color,
-        x: Number((ar.startX + (ar.endX - ar.startX) * ar.progress).toFixed(3)),
-        y: Number((ar.startY + (ar.endY - ar.startY) * ar.progress).toFixed(3)),
-        progress: Number(ar.progress.toFixed(2)),
-        landed: ar.landed,
-        points: ar.points,
-      })),
+      roundOver: this.roundEndPause > 0,
+      arrows: this.arrows.map((ar) => {
+        const x = ar.stuck ? this.targetX + ar.stuckDx : ar.startX + (ar.endX - ar.startX) * ar.progress;
+        const y = ar.stuck ? this.targetY + ar.stuckDy : ar.startY + (ar.endY - ar.startY) * ar.progress;
+        return {
+          id: ar.id,
+          playerId: ar.playerId,
+          color: ar.color,
+          x: Number(x.toFixed(3)),
+          y: Number(y.toFixed(3)),
+          progress: Number(ar.progress.toFixed(2)),
+          landed: ar.landed,
+          stuck: ar.stuck,
+          points: ar.points,
+        };
+      }),
     };
   }
 }

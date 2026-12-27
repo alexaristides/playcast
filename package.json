@@ -1,7 +1,7 @@
 {
   "name": "playcast",
   "version": "1.0.0",
-  "description": "PLAYCAST — Living Room TV Party Console (2-8 Players, Phones as Controllers, 20 Games + Christmas Party Board)",
+  "description": "PLAYCAST — Living Room TV Party Console (2-8 Players, Phones as Controllers, 21 Games + Christmas Party Board)",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "npm run build:client && npm run build:server",
     "deploy:cf": "npm run build:client && npx wrangler deploy",
+    "deploy:cf:inline": "npm run build:client && node scripts/deploy-cf-inline.mjs deploy",
     "start": "node dist/server/server/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run",

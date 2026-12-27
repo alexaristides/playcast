@@ -27,6 +27,11 @@ function pickSpecies(): CatchSpecies {
   return SPECIES[0];
 }
 
+/** Per-step probability for a bot action tuned as `per50ms` on the old 20 Hz loop, for any tick length. */
+function botChance(per50ms: number, dt: number): boolean {
+  return Math.random() < 1 - Math.pow(1 - per50ms, dt / 0.05);
+}
+
 interface Angler {
   playerId: string;
   state: 'idle' | 'waiting' | 'bite' | 'reeling' | 'caught';
@@ -86,9 +91,9 @@ export class FishingGame extends BaseGame {
     }
 
     if (a.state === 'waiting') {
-      // Pulled too early — recast gently
-      a.lastBanner = 'No bite yet!';
-      a.timer = Math.max(0.9, a.timer);
+      // Early or extra rod movement while waiting is harmless: the bite timer is never pushed back.
+      // (Motion controls send an action on every rod movement, so this must not be able to starve a player.)
+      a.lastBanner = 'No bite yet… hold steady!';
       return;
     }
 
@@ -180,14 +185,14 @@ export class FishingGame extends BaseGame {
     }
   }
 
-  protected onBotStep(botId: string, _dt: number, pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, pulse: boolean): void {
     const a = this.anglers[botId];
     if (!a) return;
     if (a.state === 'idle' && pulse) {
       this.handleInput(botId, { type: 'cast' });
-    } else if (a.state === 'bite' && Math.random() < 0.35) {
+    } else if (a.state === 'bite' && botChance(0.35, dt)) {
       this.handleInput(botId, { type: 'yank' });
-    } else if (a.state === 'reeling' && a.tension < 72 && Math.random() < 0.32) {
+    } else if (a.state === 'reeling' && a.tension < 72 && botChance(0.32, dt)) {
       this.handleInput(botId, { type: 'reel' });
     }
   }

@@ -20,7 +20,8 @@ export type GameId =
   | 'sleigh'
   | 'giftstack'
   | 'chimney'
-  | 'cookie';
+  | 'cookie'
+  | 'kart';
 
 export type ControllerLayout =
   | 'bowling'
@@ -261,6 +262,10 @@ export interface GameSnapshot {
   remaining: number;
   phase: 'intro' | 'playing' | 'finished';
   introRemaining: number;
+  /** Full length of the how-to-play countdown, for progress bars. */
+  introTotal?: number;
+  /** Players who tapped "Ready" on the how-to-play screen. Only sent during the intro. */
+  readyPlayers?: string[];
   hudMessage?: string;
   scores: Record<string, number>;
   playerStatus?: Record<string, string>;

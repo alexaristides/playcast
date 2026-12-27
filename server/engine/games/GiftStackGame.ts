@@ -114,11 +114,13 @@ export class GiftStackGame extends BaseGame {
     }
   }
 
-  protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, _pulse: boolean): void {
     const t = this.towers[botId];
     if (!t || t.dropCd > 0) return;
     const top = t.stack[t.stack.length - 1];
-    if (Math.abs(t.craneX - top.x) < 0.12 && Math.random() < 0.35) {
+    // Tuned as "35% per tick at 20 Hz"; expressed per second so bots play the same at any tick rate.
+    const dropChance = 1 - Math.pow(1 - 0.35, dt / 0.05);
+    if (Math.abs(t.craneX - top.x) < 0.12 && Math.random() < dropChance) {
       this.handleInput(botId, { type: 'drop' });
     }
   }

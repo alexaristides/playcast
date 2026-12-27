@@ -1,5 +1,12 @@
 import type { PlayerInputPacket } from '../../../shared/types.js';
 import { BaseGame, clamp, pickRandom, safeNumber } from '../BaseGame.js';
+import { arenaDir, arenaDist, arenaStepX, arenaStepY } from './arenaGeometry.js';
+
+/** Speeds / reach are in ARENA UNITS (see arenaGeometry.ts): isotropic on the TV. */
+export const FLOORLAVA_PLAYER_RADIUS = 0.026;
+const RUN_SPEED = 0.46;
+const SHOVE_REACH = 0.14;
+const SHOVE_IMPULSE = 0.55;
 
 type TileColorId = 'red' | 'blue' | 'green' | 'gold';
 
@@ -91,24 +98,27 @@ export class FloorLavaGame extends BaseGame {
 
   protected onInput(playerId: string, packet: PlayerInputPacket): void {
     const p = this.floePlayers[playerId];
-    if (!p || p.fallen) return;
+    if (!p) return;
     if (packet.type === 'move') {
+      // The stick is tracked ALWAYS, also while splashed. Dropping it while fallen used to lose the
+      // joystick release, so the avatar ran off by itself in its old direction after respawning.
       const x = clamp(safeNumber(packet.x, 0), -1, 1);
       const y = clamp(safeNumber(packet.y, 0), -1, 1);
       const mag = Math.hypot(x, y);
       p.ix = mag > 1 ? x / mag : x;
       p.iy = mag > 1 ? y / mag : y;
-    } else if (packet.type === 'action' && p.shoveCd <= 0) {
+      return;
+    }
+    if (p.fallen) return;
+    if (packet.type === 'action' && p.shoveCd <= 0) {
       p.shoveCd = 1.6;
       this.emitSound('whoosh');
       for (const other of Object.values(this.floePlayers)) {
         if (other.playerId === playerId || other.fallen) continue;
-        const dx = other.x - p.x;
-        const dy = other.y - p.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 0.001 && d < 0.14) {
-          other.vx += (dx / d) * 0.55;
-          other.vy += (dy / d) * 0.55;
+        const dir = arenaDir(other.x - p.x, other.y - p.y);
+        if (dir.dist > 0.001 && dir.dist < SHOVE_REACH) {
+          other.vx += dir.x * SHOVE_IMPULSE;
+          other.vy += dir.y * SHOVE_IMPULSE;
           this.emitSound('hit');
         }
       }
@@ -131,9 +141,9 @@ export class FloorLavaGame extends BaseGame {
       if (p.shoveCd > 0) p.shoveCd = Math.max(0, p.shoveCd - dt);
       if (p.fallen) continue;
 
-      const speed = 0.40;
-      p.x = clamp(p.x + (p.ix * speed + p.vx) * dt, 0.16, 0.84);
-      p.y = clamp(p.y + (p.iy * speed + p.vy) * dt, 0.18, 0.86);
+      // ix/iy (stick) and vx/vy (shove slide) are on-screen velocities.
+      p.x = clamp(p.x + arenaStepX(p.ix * RUN_SPEED + p.vx, dt), 0.16, 0.84);
+      p.y = clamp(p.y + arenaStepY(p.iy * RUN_SPEED + p.vy, dt), 0.18, 0.86);
       p.vx *= Math.pow(0.08, dt);
       p.vy *= Math.pow(0.08, dt);
     }
@@ -153,6 +163,9 @@ export class FloorLavaGame extends BaseGame {
         } else {
           p.fallen = true;
           p.streak = 0;
+          // No leftover shove slide when they climb back out.
+          p.vx = 0;
+          p.vy = 0;
           splashed += 1;
           this.playerStatus[p.playerId] = 'SPLASH! 💧';
         }
@@ -177,7 +190,7 @@ export class FloorLavaGame extends BaseGame {
       const r = Math.floor(idx / 4);
       const tx = 0.14 + (c + 0.5) * 0.18;
       const ty = 0.16 + (r + 0.5) * 0.18;
-      const d = Math.hypot(tx - p.x, ty - p.y);
+      const d = arenaDist(tx - p.x, ty - p.y);
       if (d < bestD) {
         bestD = d;
         bestX = tx;
@@ -185,17 +198,25 @@ export class FloorLavaGame extends BaseGame {
       }
     });
     if (bestD > 0.03) {
-      const dx = bestX - p.x;
-      const dy = bestY - p.y;
-      const len = Math.max(0.01, Math.hypot(dx, dy));
-      p.ix = dx / len;
-      p.iy = dy / len;
+      const dir = arenaDir(bestX - p.x, bestY - p.y);
+      p.ix = dir.x;
+      p.iy = dir.y;
     } else {
       p.ix = 0;
       p.iy = 0;
       if (pulse && p.shoveCd <= 0 && Math.random() < 0.3) {
         this.handleInput(botId, { type: 'action' });
       }
+    }
+  }
+
+  /** A phone that drops can never send its stick release: stop its avatar instead of running on. */
+  public override updatePlayerConnection(playerId: string, connected: boolean): void {
+    super.updatePlayerConnection(playerId, connected);
+    const p = this.floePlayers[playerId];
+    if (p && !connected) {
+      p.ix = 0;
+      p.iy = 0;
     }
   }
 
@@ -213,6 +234,7 @@ export class FloorLavaGame extends BaseGame {
       safeColor: meta,
       grid: this.grid,
       palette: TILE_PALETTE,
+      playerRadius: FLOORLAVA_PLAYER_RADIUS,
       players: this.players.map((pl) => {
         const fp = this.floePlayers[pl.id];
         return {

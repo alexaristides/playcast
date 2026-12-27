@@ -12,6 +12,7 @@ import { GiftStackGame } from './games/GiftStackGame.js';
 import { GolfGame } from './games/GolfGame.js';
 import { HomeRunGame } from './games/HomeRunGame.js';
 import { HotPotatoGame } from './games/HotPotatoGame.js';
+import { KartGame } from './games/KartGame.js';
 import { MemoryGame } from './games/MemoryGame.js';
 import { ReflexGame } from './games/ReflexGame.js';
 import { RhythmGame } from './games/RhythmGame.js';
@@ -48,6 +49,7 @@ const REGISTRY: Record<GameId, GameCtor> = {
   giftstack: GiftStackGame,
   chimney: ChimneyGame,
   cookie: CookieGame,
+  kart: KartGame,
 };
 
 export function createGame(

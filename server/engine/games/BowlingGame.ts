@@ -32,10 +32,16 @@ interface LaneState {
   bannerTimer: number;
   resetTimer: number;
   done: boolean;
+  /** Pins knocked down so far in the current frame (0..10), across both balls. */
   framePinsDown: number;
+  /** A throw that arrived during the pin-reset pause; released as soon as the lane is ready. */
+  pendingThrow: { power: number; angle: number; spin: number } | null;
 }
 
 const MAX_FRAMES = 4;
+const RACK_SIZE = 10;
+/** Once every lane still bowling belongs to a disconnected player, wait this long, then end the game. */
+const ABSENT_GRACE_SEC = 4;
 
 function createPinRack(): PinState[] {
   const pins: PinState[] = [];
@@ -57,6 +63,7 @@ function createPinRack(): PinState[] {
 
 export class BowlingGame extends BaseGame {
   private lanes: Record<string, LaneState> = {};
+  private absentTimer = 0;
 
   protected onInit(): void {
     this.hudMessage = 'Line up your shot & SWIPE UP or SWING to bowl!';
@@ -76,6 +83,7 @@ export class BowlingGame extends BaseGame {
         resetTimer: 0,
         done: false,
         framePinsDown: 0,
+        pendingThrow: null,
       };
       this.playerStatus[p.id] = 'Frame 1 · Aim & Bowl';
     }
@@ -86,9 +94,11 @@ export class BowlingGame extends BaseGame {
     if (!lane || lane.done) return;
 
     if (packet.type === 'aim') {
-      if (!lane.ball.active && lane.resetTimer <= 0) {
+      if (!lane.ball.active) {
+        // Aim stays live during the pin-reset pause (so a buffered throw uses the aim the player sees);
+        // the spent ball itself only snaps back to the foul line once the reset is over.
         lane.aimX = clamp(safeNumber(packet.x, lane.aimX), -0.68, 0.68);
-        lane.ball.x = lane.aimX;
+        if (lane.resetTimer <= 0) lane.ball.x = lane.aimX;
       }
       if (packet.spin !== undefined) {
         lane.spin = clamp(safeNumber(packet.spin, lane.spin), -1, 1);
@@ -97,26 +107,38 @@ export class BowlingGame extends BaseGame {
     }
 
     if (packet.type === 'throw' || packet.type === 'action') {
-      if (lane.ball.active || lane.resetTimer > 0) return;
+      if (lane.ball.active) return;
       const power = clamp(safeNumber(packet.power, 0.8), 0.35, 1.0);
       const angle = clamp(safeNumber(packet.angle, 0), -0.55, 0.55);
       const spin = clamp(safeNumber(packet.spin, lane.spin), -1, 1);
-      lane.spin = spin;
-      lane.ball = {
-        active: true,
-        x: lane.aimX,
-        y: 0.06,
-        vx: angle * 0.65,
-        vy: 0.72 + power * 0.62,
-        spin,
-      };
-      this.playerStatus[playerId] = `Frame ${lane.frame} · Rolling!`;
-      this.emitSound('whoosh');
+      if (lane.resetTimer > 0) {
+        // The phone already showed "BOWLED!" — keep the throw and roll it the moment the pins are reset.
+        lane.pendingThrow = { power, angle, spin };
+        return;
+      }
+      this.launchBall(lane, power, angle, spin);
     }
+  }
+
+  private launchBall(lane: LaneState, power: number, angle: number, spin: number): void {
+    lane.pendingThrow = null;
+    lane.spin = spin;
+    lane.ball = {
+      active: true,
+      x: lane.aimX,
+      y: 0.06,
+      vx: angle * 0.65,
+      vy: 0.72 + power * 0.62,
+      spin,
+    };
+    this.playerStatus[lane.playerId] = `Frame ${lane.frame} · Rolling!`;
+    this.emitSound('whoosh');
   }
 
   protected onTick(dt: number): void {
     let allDone = true;
+    let waitingOnConnected = false;
+    let someoneIsWaiting = false;
 
     for (const lane of Object.values(this.lanes)) {
       if (lane.bannerTimer > 0) {
@@ -124,24 +146,35 @@ export class BowlingGame extends BaseGame {
         if (lane.bannerTimer === 0) lane.banner = '';
       }
 
-      // Animate knocked pins flying
+      // Animate knocked pins flying (damping expressed per 50 ms so it is tick-rate independent)
+      const pinDamp = Math.pow(0.92, dt / 0.05);
       for (const pin of lane.pins) {
         if (!pin.standing) {
           pin.x += pin.vx * dt;
           pin.y += pin.vy * dt;
-          pin.vx *= 0.92;
-          pin.vy *= 0.92;
+          pin.vx *= pinDamp;
+          pin.vy *= pinDamp;
           pin.rot += (pin.vx + 1.5) * dt * 4;
         }
       }
 
-      if (lane.done) continue;
+      const owner = this.playerMap.get(lane.playerId);
+      const present = Boolean(owner && (owner.connected || owner.isBot));
+      if (lane.done) {
+        if (present) someoneIsWaiting = true;
+        continue;
+      }
       allDone = false;
+      if (present) waitingOnConnected = true;
 
       if (lane.resetTimer > 0) {
         lane.resetTimer -= dt;
         if (lane.resetTimer <= 0) {
+          lane.resetTimer = 0;
           this.advanceLaneAfterRoll(lane);
+          const queued = lane.pendingThrow;
+          lane.pendingThrow = null;
+          if (queued && !lane.done) this.launchBall(lane, queued.power, queued.angle, queued.spin);
         }
         continue;
       }
@@ -208,16 +241,29 @@ export class BowlingGame extends BaseGame {
 
     if (allDone) {
       this.forceFinish();
+      return;
+    }
+
+    // Everyone who is still here has finished: don't make the room wait out the clock for a dropped phone.
+    // (If nobody present has finished, nobody is being held up: a phone that blinks out keeps its game.)
+    if (waitingOnConnected || !someoneIsWaiting) {
+      this.absentTimer = 0;
+    } else {
+      this.absentTimer += dt;
+      if (this.absentTimer >= ABSENT_GRACE_SEC) this.forceFinish();
     }
   }
 
   private scoreRoll(lane: LaneState): void {
-    const downTotal = lane.pins.filter((p) => !p.standing).length;
+    // Fallen pins are swept off the deck between balls, so count what is still standing against the
+    // full rack rather than counting fallen pins in the (already swept) array.
+    const standingNow = lane.pins.filter((p) => p.standing).length;
+    const downTotal = clamp(RACK_SIZE - standingNow, 0, RACK_SIZE);
     const knockedThisBall = Math.max(0, downTotal - lane.framePinsDown);
     lane.framePinsDown = downTotal;
     const bonusMult = lane.frame === MAX_FRAMES ? 2 : 1; // Final frame double bonus!
 
-    if (lane.ballInFrame === 1 && downTotal === 10) {
+    if (lane.ballInFrame === 1 && downTotal === RACK_SIZE) {
       lane.strikes += 1;
       this.addScore(lane.playerId, (10 + 10) * bonusMult);
       lane.banner = lane.frame === MAX_FRAMES ? 'DOUBLE STRIKE!! 🎳🔥' : 'STRIKE! 🎳';
@@ -226,7 +272,7 @@ export class BowlingGame extends BaseGame {
       this.emitSound('strike');
       lane.resetTimer = 1.25;
       lane.ballInFrame = 2; // forces frame advance
-    } else if (lane.ballInFrame === 2 && downTotal === 10) {
+    } else if (lane.ballInFrame === 2 && downTotal === RACK_SIZE) {
       lane.spares += 1;
       this.addScore(lane.playerId, (knockedThisBall + 5) * bonusMult);
       lane.banner = 'SPARE! ✨';

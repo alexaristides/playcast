@@ -105,11 +105,11 @@ async function run() {
   // 1. REST Endpoints Verification
   const t0 = performance.now();
   const health = await fetch(`${BASE_HTTP}/api/health`).then((r) => r.json());
-  if (health.status !== 'ok' || health.gamesCount !== 20) throw new Error('Bad health: ' + JSON.stringify(health));
+  if (health.status !== 'ok' || health.gamesCount !== 21) throw new Error('Bad health: ' + JSON.stringify(health));
   const qr = await fetch(`${BASE_HTTP}/api/qr?url=${encodeURIComponent(`${BASE_HTTP}/play/DEMO`)}`).then((r) => r.json());
   if (!qr.dataUrl?.startsWith('data:image/svg+xml')) throw new Error('Bad SVG QR');
   const games = await fetch(`${BASE_HTTP}/api/games`).then((r) => r.json());
-  if (games.games?.length !== 20) throw new Error('Expected 20 games');
+  if (games.games?.length !== 21) throw new Error('Expected 21 games');
   const homeRes = await fetch(BASE_HTTP);
   const playRes = await fetch(`${BASE_HTTP}/play/DEMO`);
   if (homeRes.status !== 200 || playRes.status !== 200) throw new Error('SPA routes failed');
@@ -220,7 +220,7 @@ async function run() {
     }
     console.log('✅ TV Browser Refresh Re-Attach preserved all 8 players live!');
 
-    // 7. Launch & Play ALL 20 GAMES live on Cloudflare DO with 8 concurrent players!
+    // 7. Launch & play every game live on Cloudflare DO with 8 concurrent players!
     for (let i = 0; i < GAME_IDS.length; i++) {
       const gid = GAME_IDS[i];
       const ts = performance.now();
@@ -251,7 +251,7 @@ async function run() {
       const backLobby = tvARefreshed.waitFor<RoomSnapshot>('room:state', (r) => r.phase === 'lobby');
       tvARefreshed.emit('control:return_lobby');
       await backLobby;
-      process.stdout.write(`  [${String(i + 1).padStart(2, '0')}/20] ${gid} ✓`);
+      process.stdout.write(`  [${String(i + 1).padStart(2, "0")}/21] ${gid} ✓`);
       if ((i + 1) % 4 === 0) process.stdout.write('\n');
     }
 

@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   MotionFusionEngine,
+  motionSampleFromEvent,
+  motionSampleHasData,
   type CalibratedTilt,
+  type LivePose,
+  type DeviceMotionLike,
   type MotionPlatform,
   type MotionSensitivity,
   type SwingProfile,
@@ -11,9 +15,17 @@ import {
 export type MotionStatus = 'unsupported' | 'needs_https' | 'prompt' | 'enabled' | 'denied';
 
 const SENS_KEY = 'playcast_motion_sensitivity';
+/** How often tilt is sent to the game while it is changing (the server runs at about 30 Hz). */
+const TILT_SEND_MS = 30;
+/** While the phone is held still, tilt is repeated only this often. */
+const TILT_KEEPALIVE_MS = 100;
+/** On-screen tilt readouts do not need to redraw faster than this. */
+const TILT_UI_MS = 50;
+const INTENSITY_UI_MS = 55;
+/** If motion data is flowing but no orientation event has arrived for this long, tilt comes from gravity. */
+const ORIENTATION_FALLBACK_MS = 400;
 
-let cachedPermissionStatus: MotionStatus | null = null;
-let inflightPermissionPromise: Promise<MotionStatus> | null = null;
+const ZERO_TILT: CalibratedTilt = { steerX: 0, aimY: 0, rawRollDeg: 0, rawPitchDeg: 0, yawDeg: 0 };
 
 export function detectMobilePlatform(): MotionPlatform {
   if (typeof navigator === 'undefined') return 'desktop';
@@ -25,46 +37,332 @@ export function detectMobilePlatform(): MotionPlatform {
   return 'desktop';
 }
 
-export async function requestMotionPermissionsFromGesture(): Promise<MotionStatus> {
-  if (cachedPermissionStatus === 'enabled') return 'enabled';
-  if (inflightPermissionPromise) return inflightPermissionPromise;
+type PermissionApi = { requestPermission?: () => Promise<string> } | undefined;
 
+function permissionApis(): { dme: PermissionApi; doe: PermissionApi } {
+  return {
+    dme: (typeof DeviceMotionEvent !== 'undefined' ? DeviceMotionEvent : undefined) as unknown as PermissionApi,
+    doe: (typeof DeviceOrientationEvent !== 'undefined' ? DeviceOrientationEvent : undefined) as unknown as PermissionApi,
+  };
+}
+
+function detectInitialStatus(): MotionStatus {
   if (typeof window === 'undefined') return 'unsupported';
+  if (typeof DeviceMotionEvent === 'undefined' && typeof DeviceOrientationEvent === 'undefined') {
+    return 'unsupported';
+  }
   const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  if (!window.isSecureContext && !isLocal) {
-    cachedPermissionStatus = 'needs_https';
-    return 'needs_https';
+  if (!window.isSecureContext && !isLocal) return 'needs_https';
+  const { dme, doe } = permissionApis();
+  if (typeof dme?.requestPermission === 'function' || typeof doe?.requestPermission === 'function') {
+    return 'prompt';
+  }
+  return 'enabled';
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * One shared motion hub for the whole phone app.
+ *
+ * Every screen that uses motion (the game pad, the dice roll, the calibration sheet) talks to the same
+ * engine and the same permission state. So "Zero" and the sensitivity setting in the calibration sheet
+ * change the game you are playing, and granting permission anywhere switches motion on everywhere.
+ * ---------------------------------------------------------------------------------------------- */
+
+interface HubSnapshot {
+  status: MotionStatus;
+  sensorAlive: boolean;
+  sensitivity: MotionSensitivity;
+}
+
+interface Consumer {
+  id: number;
+  enabled: boolean;
+  activatedAt: number;
+  profile: SwingProfile;
+  onSwing?: (result: SwingResult) => void;
+  onTilt?: (tilt: CalibratedTilt) => void;
+  onPose?: (packet: number[]) => void;
+  setLiveTilt: (tilt: CalibratedTilt) => void;
+  setLiveIntensity: (value: number) => void;
+  setLastSwing: (result: SwingResult) => void;
+}
+
+function loadSensitivity(): MotionSensitivity {
+  try {
+    const saved = localStorage.getItem(SENS_KEY);
+    if (saved === 'gentle' || saved === 'standard' || saved === 'pro') return saved;
+  } catch {
+    // ignore (private browsing)
+  }
+  return 'standard';
+}
+
+let snapshot: HubSnapshot = {
+  status: detectInitialStatus(),
+  sensorAlive: false,
+  sensitivity: typeof window === 'undefined' ? 'standard' : loadSensitivity(),
+};
+const storeListeners = new Set<() => void>();
+const consumers = new Map<number, Consumer>();
+let consumerSeq = 0;
+let activationSeq = 0;
+
+const engine = new MotionFusionEngine(detectMobilePlatform());
+engine.setSensitivity(snapshot.sensitivity);
+
+function setSnapshot(patch: Partial<HubSnapshot>): void {
+  const next = { ...snapshot, ...patch };
+  if (
+    next.status === snapshot.status &&
+    next.sensorAlive === snapshot.sensorAlive &&
+    next.sensitivity === snapshot.sensitivity
+  ) {
+    return;
+  }
+  snapshot = next;
+  syncSensorListeners();
+  for (const fn of [...storeListeners]) fn();
+}
+
+function subscribeStore(fn: () => void): () => void {
+  storeListeners.add(fn);
+  return () => storeListeners.delete(fn);
+}
+
+function getSnapshot(): HubSnapshot {
+  return snapshot;
+}
+
+function enabledConsumers(): Consumer[] {
+  const list: Consumer[] = [];
+  for (const c of consumers.values()) if (c.enabled) list.push(c);
+  return list;
+}
+
+/** The screen opened most recently is the one that receives swings (e.g. the calibration sheet over a game). */
+function swingConsumer(): Consumer | null {
+  let best: Consumer | null = null;
+  for (const c of consumers.values()) {
+    if (c.enabled && (!best || c.activatedAt > best.activatedAt)) best = c;
+  }
+  return best;
+}
+
+function getScreenAngle(): number {
+  try {
+    const viaScreen = window.screen?.orientation?.angle;
+    if (typeof viaScreen === 'number') return viaScreen;
+    const legacy = (window as unknown as { orientation?: number }).orientation;
+    return typeof legacy === 'number' ? legacy : 0;
+  } catch {
+    return 0;
+  }
+}
+
+let listening = false;
+let listenStartedAt = 0;
+let lastOrientationAt = -1;
+let lastTiltSentAt = 0;
+let lastTiltUiAt = 0;
+let lastIntensityUiAt = 0;
+let lastSentTilt: CalibratedTilt = ZERO_TILT;
+
+/**
+ * Real sensor data is the best proof there is that motion works, whatever the permission call said.
+ * (Chrome, for one, can answer "prompt" while happily delivering data.)
+ */
+function markSensorsWorking(): void {
+  if (!snapshot.sensorAlive || snapshot.status !== 'enabled') {
+    setSnapshot({ sensorAlive: true, status: 'enabled' });
+  }
+}
+
+function deliverSwing(target: Consumer, swing: SwingResult): void {
+  target.setLastSwing(swing);
+  vibrate(swing.power > 0.8 ? [18, 18, 36] : 24);
+  target.onSwing?.(swing);
+}
+
+function deliverTilt(tilt: CalibratedTilt, now: number): void {
+  const moved =
+    Math.abs(tilt.steerX - lastSentTilt.steerX) > 0.002 ||
+    Math.abs(tilt.aimY - lastSentTilt.aimY) > 0.002 ||
+    Math.abs(tilt.yawDeg - lastSentTilt.yawDeg) >= 0.3;
+  const sinceSend = now - lastTiltSentAt;
+  if (sinceSend >= TILT_SEND_MS && (moved || sinceSend >= TILT_KEEPALIVE_MS)) {
+    lastTiltSentAt = now;
+    lastSentTilt = tilt;
+    for (const c of enabledConsumers()) c.onTilt?.(tilt);
+  }
+  if (now - lastTiltUiAt >= TILT_UI_MS) {
+    lastTiltUiAt = now;
+    for (const c of enabledConsumers()) c.setLiveTilt(tilt);
+  }
+}
+
+/**
+ * Live pose stream for the TV's mirror of the phone (bat, racket, club...). Sent often while the hand
+ * is moving, rarely while it is still, and never queued: a late pose is worthless.
+ */
+const POSE_FAST_MS = 15;
+const POSE_SLOW_MS = 30;
+const POSE_KEEPALIVE_MS = 250;
+/** Packet values are unit-vector components times this. */
+export const POSE_SCALE = 1000;
+let lastPoseSentAt = 0;
+let lastSentPose: number[] | null = null;
+
+/** [axis x, y, z, face x, y, z, sender clock in ms (wraps at 60 s)]: see LivePose for the vectors. */
+export function encodePose(pose: LivePose, nowMs: number): number[] {
+  const q = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * POSE_SCALE);
+  return [q(pose.axis[0]), q(pose.axis[1]), q(pose.axis[2]), q(pose.face[0]), q(pose.face[1]), q(pose.face[2]), Math.round(nowMs) % 60000];
+}
+
+function deliverPose(now: number): void {
+  const since = now - lastPoseSentAt;
+  if (since < POSE_FAST_MS) return;
+  let wanted = false;
+  for (const c of consumers.values()) {
+    if (c.enabled && c.onPose) {
+      wanted = true;
+      break;
+    }
+  }
+  if (!wanted) return;
+  const pose = engine.getPose();
+  if (!pose) return;
+  const packet = encodePose(pose, now);
+  let change = POSE_SCALE;
+  if (lastSentPose) {
+    change = 0;
+    for (let i = 0; i < 6; i++) change = Math.max(change, Math.abs(packet[i] - lastSentPose[i]));
+  }
+  // Moving fast (more than about 2 degrees since the last packet): every sensor frame. Moving a
+  // little: 33 a second. Still: a heartbeat, so the TV knows the hand is there.
+  const due = change >= 35 ? POSE_FAST_MS : change >= 2 ? POSE_SLOW_MS : POSE_KEEPALIVE_MS;
+  if (since < due) return;
+  lastPoseSentAt = now;
+  lastSentPose = packet;
+  for (const c of enabledConsumers()) c.onPose?.(packet);
+}
+
+function handleMotion(ev: DeviceMotionEvent): void {
+  const now = performance.now();
+  const sample = motionSampleFromEvent(ev as unknown as DeviceMotionLike, now);
+  // Desktop browsers fire empty motion events; they do not count as a working sensor.
+  if (!motionSampleHasData(sample)) return;
+  markSensorsWorking();
+
+  const target = swingConsumer();
+  const swing = engine.processMotion(sample, target?.profile ?? 'generic');
+
+  if (now - lastIntensityUiAt > INTENSITY_UI_MS) {
+    lastIntensityUiAt = now;
+    const value = Number(engine.liveIntensity.toFixed(2));
+    for (const c of enabledConsumers()) c.setLiveIntensity(value);
   }
 
-  const dme = (typeof DeviceMotionEvent !== 'undefined'
-    ? DeviceMotionEvent
-    : undefined) as unknown as { requestPermission?: () => Promise<string> } | undefined;
-  const doe = (typeof DeviceOrientationEvent !== 'undefined'
-    ? DeviceOrientationEvent
-    : undefined) as unknown as { requestPermission?: () => Promise<string> } | undefined;
+  // A few phones send motion data but no orientation events: take tilt from gravity instead.
+  const orientationSilentSince = lastOrientationAt < 0 ? listenStartedAt : lastOrientationAt;
+  if (now - orientationSilentSince > ORIENTATION_FALLBACK_MS) {
+    deliverTilt(engine.processGravityTilt(getScreenAngle(), now), now);
+  }
 
-  inflightPermissionPromise = (async () => {
+  if (swing && target) deliverSwing(target, swing);
+  deliverPose(now);
+}
+
+function handleOrientation(ev: DeviceOrientationEvent): void {
+  if (typeof ev.beta !== 'number' || typeof ev.gamma !== 'number') return;
+  const now = performance.now();
+  lastOrientationAt = now;
+  markSensorsWorking();
+  const tilt = engine.processOrientation({
+    alpha: ev.alpha,
+    beta: ev.beta,
+    gamma: ev.gamma,
+    screenAngle: getScreenAngle(),
+    timestampMs: now,
+  });
+  deliverTilt(tilt, now);
+}
+
+function syncSensorListeners(): void {
+  if (typeof window === 'undefined') return;
+  // Listen whenever a screen wants motion, even before permission is settled: without permission
+  // the browser simply sends nothing, and if data does arrive that settles it (markSensorsWorking).
+  const want = enabledConsumers().length > 0;
+  if (want === listening) return;
+  listening = want;
+  if (want) {
+    listenStartedAt = performance.now();
+    lastOrientationAt = -1;
+    window.addEventListener('devicemotion', handleMotion);
+    window.addEventListener('deviceorientation', handleOrientation);
+  } else {
+    window.removeEventListener('devicemotion', handleMotion);
+    window.removeEventListener('deviceorientation', handleOrientation);
+  }
+}
+
+/* --------------------------------- Permission (iOS asks, Android does not) --------------------- */
+
+let inflightPermission: Promise<MotionStatus> | null = null;
+
+async function runPermissionRequest(fromGesture: boolean): Promise<MotionStatus> {
+  if (snapshot.status !== 'prompt' && !(fromGesture && snapshot.status === 'denied')) {
+    return snapshot.status;
+  }
+  if (inflightPermission) return inflightPermission;
+
+  const { dme, doe } = permissionApis();
+  inflightPermission = (async () => {
     try {
-      let granted = true;
+      let answer = 'granted';
       if (typeof dme?.requestPermission === 'function') {
-        const r1 = await dme.requestPermission();
-        if (r1 !== 'granted') granted = false;
+        answer = await dme.requestPermission();
       }
-      if (typeof doe?.requestPermission === 'function') {
-        const r2 = await doe.requestPermission();
-        if (r2 !== 'granted') granted = false;
+      if (answer === 'granted' && typeof doe?.requestPermission === 'function') {
+        answer = await doe.requestPermission();
       }
-      cachedPermissionStatus = granted ? 'enabled' : 'denied';
-      return cachedPermissionStatus;
+      if (answer === 'granted') {
+        setSnapshot({ status: 'enabled' });
+      } else if (answer === 'denied') {
+        setSnapshot({ status: 'denied' });
+      } else if (fromGesture && !snapshot.sensorAlive) {
+        // Asked with a real tap and the browser neither allowed nor refused: motion is simply not
+        // available here (seen in automated / locked-down browsers). Touch controls take over.
+        setSnapshot({ status: 'unsupported' });
+      }
     } catch {
-      cachedPermissionStatus = 'denied';
-      return 'denied';
+      // iOS throws when it would have to show its dialog but this call did not come from a tap.
+      // That is not a "no": leave the Enable Motion button up so the player can tap it.
+      if (snapshot.status !== 'enabled') setSnapshot({ status: 'prompt' });
     } finally {
-      inflightPermissionPromise = null;
+      inflightPermission = null;
     }
+    return snapshot.status;
   })();
+  return inflightPermission;
+}
 
-  return inflightPermissionPromise;
+/** Ask for motion access. Must be called directly from a tap / click handler on iOS. */
+export function requestMotionPermissionsFromGesture(): Promise<MotionStatus> {
+  return runPermissionRequest(true);
+}
+
+/**
+ * On page load: iOS remembers "Allow" for the rest of the browser session, but every freshly loaded
+ * page has to ask again before it receives data. If the answer is already known this switches motion
+ * on without any dialog; otherwise nothing visible happens and the Enable Motion button stays.
+ */
+export function restoreMotionPermission(): Promise<MotionStatus> {
+  if (snapshot.status !== 'prompt') return Promise.resolve(snapshot.status);
+  return runPermissionRequest(false);
+}
+
+export function getMotionStatus(): MotionStatus {
+  return snapshot.status;
 }
 
 export function vibrate(pattern: number | number[] = 18): void {
@@ -77,45 +375,52 @@ export function vibrate(pattern: number | number[] = 18): void {
   }
 }
 
+/**
+ * Keep the screen awake while `active`. The browser drops the lock whenever the page is hidden
+ * (notification pulled down, app switched), so it is taken again each time the page comes back.
+ */
 export function useWakeLock(active: boolean): void {
   useEffect(() => {
-    if (!active || typeof navigator === 'undefined') return;
-    let sentinel: { release: () => Promise<void> } | null = null;
-    const wl = (
-      navigator as unknown as {
-        wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> };
-      }
-    ).wakeLock;
-    if (wl) {
+    if (!active || typeof navigator === 'undefined' || typeof document === 'undefined') return;
+    type Sentinel = { released?: boolean; release: () => Promise<void> };
+    const wl = (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<Sentinel> } }).wakeLock;
+    if (!wl) return;
+
+    let sentinel: Sentinel | null = null;
+    let cancelled = false;
+    let requesting = false;
+
+    const acquire = () => {
+      if (cancelled || requesting || document.visibilityState !== 'visible') return;
+      if (sentinel && sentinel.released === false) return;
+      requesting = true;
       wl.request('screen')
         .then((s) => {
+          if (cancelled) {
+            s.release().catch(() => {});
+            return;
+          }
           sentinel = s;
         })
-        .catch(() => {});
-    }
+        .catch(() => {
+          // Low battery mode or an old browser: nothing we can do.
+        })
+        .finally(() => {
+          requesting = false;
+        });
+    };
+
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    // Some browsers only grant the lock after the first tap on the page.
+    window.addEventListener('pointerdown', acquire, { passive: true });
     return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', acquire);
+      window.removeEventListener('pointerdown', acquire);
       sentinel?.release().catch(() => {});
     };
   }, [active]);
-}
-
-function detectInitialStatus(): MotionStatus {
-  if (cachedPermissionStatus) return cachedPermissionStatus;
-  if (typeof window === 'undefined') return 'unsupported';
-  if (typeof DeviceMotionEvent === 'undefined' && typeof DeviceOrientationEvent === 'undefined') {
-    return 'unsupported';
-  }
-  const isLocal =
-    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  if (!window.isSecureContext && !isLocal) {
-    return 'needs_https';
-  }
-  const dme = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
-  const doe = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
-  if (typeof dme?.requestPermission === 'function' || typeof doe?.requestPermission === 'function') {
-    return 'prompt';
-  }
-  return 'enabled';
 }
 
 export function useMotionController(options: {
@@ -123,45 +428,59 @@ export function useMotionController(options: {
   profile?: SwingProfile;
   onSwing?: (result: SwingResult) => void;
   onTilt?: (tilt: CalibratedTilt) => void;
+  /** Live pose packets for the TV's mirror of the phone (see encodePose). */
+  onPose?: (packet: number[]) => void;
 }) {
-  const [status, setStatus] = useState<MotionStatus>(detectInitialStatus);
-  const [sensorAlive, setSensorAlive] = useState(false);
-  const sensorAliveRef = useRef(false);
-  const [sensitivity, setSensitivityState] = useState<MotionSensitivity>(() => {
-    try {
-      const saved = localStorage.getItem(SENS_KEY);
-      if (saved === 'gentle' || saved === 'standard' || saved === 'pro') return saved;
-    } catch {
-      // ignore
-    }
-    return 'standard';
-  });
-  const [liveTilt, setLiveTilt] = useState<CalibratedTilt>({
-    steerX: 0,
-    aimY: 0,
-    rawRollDeg: 0,
-    rawPitchDeg: 0,
-    yawDeg: 0,
-  });
+  const hub = useSyncExternalStore(subscribeStore, getSnapshot, getSnapshot);
+  const [liveTilt, setLiveTilt] = useState<CalibratedTilt>(ZERO_TILT);
   const [liveIntensity, setLiveIntensity] = useState(0);
   const [lastSwing, setLastSwing] = useState<SwingResult | null>(null);
 
-  const engineRef = useRef<MotionFusionEngine | null>(null);
-  if (!engineRef.current) {
-    engineRef.current = new MotionFusionEngine(detectMobilePlatform());
-    engineRef.current.setSensitivity(sensitivity);
+  const consumerRef = useRef<Consumer | null>(null);
+  if (!consumerRef.current) {
+    consumerSeq += 1;
+    consumerRef.current = {
+      id: consumerSeq,
+      enabled: false,
+      activatedAt: 0,
+      profile: options.profile ?? 'generic',
+      setLiveTilt,
+      setLiveIntensity,
+      setLastSwing,
+    };
   }
+  // Always use this render's callbacks, so they see current game state.
+  consumerRef.current.profile = options.profile ?? 'generic';
+  consumerRef.current.onSwing = options.onSwing;
+  consumerRef.current.onTilt = options.onTilt;
+  consumerRef.current.onPose = options.onPose;
 
-  const onSwingRef = useRef(options.onSwing);
-  const onTiltRef = useRef(options.onTilt);
-  const profileRef = useRef<SwingProfile>(options.profile ?? 'generic');
-  onSwingRef.current = options.onSwing;
-  onTiltRef.current = options.onTilt;
-  profileRef.current = options.profile ?? 'generic';
+  useEffect(() => {
+    const consumer = consumerRef.current!;
+    consumers.set(consumer.id, consumer);
+    return () => {
+      consumers.delete(consumer.id);
+      syncSensorListeners();
+    };
+  }, []);
+
+  useEffect(() => {
+    const consumer = consumerRef.current!;
+    if (options.enabled && !consumer.enabled) {
+      activationSeq += 1;
+      consumer.activatedAt = activationSeq;
+    }
+    consumer.enabled = options.enabled;
+    syncSensorListeners();
+    return () => {
+      consumer.enabled = false;
+      syncSensorListeners();
+    };
+  }, [options.enabled]);
 
   const setSensitivity = useCallback((s: MotionSensitivity) => {
-    setSensitivityState(s);
-    engineRef.current?.setSensitivity(s);
+    engine.setSensitivity(s);
+    setSnapshot({ sensitivity: s });
     try {
       localStorage.setItem(SENS_KEY, s);
     } catch {
@@ -169,137 +488,60 @@ export function useMotionController(options: {
     }
   }, []);
 
+  /** Manual "Zero": whatever way the phone is pointing now becomes straight ahead. */
   const recenter = useCallback(() => {
-    engineRef.current?.recenter();
-    setLiveTilt({ steerX: 0, aimY: 0, rawRollDeg: 0, rawPitchDeg: 0, yawDeg: 0 });
+    engine.recenter();
+    for (const c of enabledConsumers()) c.setLiveTilt(ZERO_TILT);
     vibrate([12, 20, 12]);
+  }, []);
+
+  /** "The way I am facing now is the TV": call when the player taps a button, so is looking at the phone. */
+  const zeroHeading = useCallback(() => {
+    engine.zeroHeading();
+  }, []);
+
+  /** Automatic zero at the start of a game: silent, and it will not treat a wildly tilted phone as centre. */
+  const autoRecenter = useCallback(() => {
+    engine.recenter({ soft: true });
   }, []);
 
   /** Begin Wii B-Trigger hold capture (Bowling / Golf) */
   const beginHold = useCallback(() => {
-    engineRef.current?.beginHold(performance.now());
+    engine.beginHold(performance.now());
   }, []);
 
-  /** Release Wii B-Trigger hold and fire if player swung forward */
+  /** Release Wii B-Trigger hold and fire if the player swung */
   const releaseHold = useCallback((): SwingResult | null => {
-    const res = engineRef.current?.releaseHold(profileRef.current, performance.now()) ?? null;
-    if (res) {
-      setLastSwing(res);
-      vibrate(res.power > 0.8 ? [18, 18, 36] : 24);
-      onSwingRef.current?.(res);
-    }
+    const consumer = consumerRef.current!;
+    const res = engine.releaseHold(consumer.profile, performance.now());
+    if (res) deliverSwing(consumer, res);
     return res;
   }, []);
 
   const cancelHold = useCallback(() => {
-    engineRef.current?.cancelHold();
+    engine.cancelHold();
   }, []);
 
   const requestPermission = useCallback(async (): Promise<MotionStatus> => {
     const next = await requestMotionPermissionsFromGesture();
-    setStatus(next);
     if (next === 'enabled') {
-      engineRef.current?.recenter();
+      engine.recenter({ soft: true });
       vibrate([15, 25, 20]);
     }
     return next;
   }, []);
 
-  useEffect(() => {
-    if (!options.enabled || status !== 'enabled') return;
-
-    const engine = engineRef.current!;
-    engine.setSensitivity(sensitivity);
-    let lastTiltEmit = 0;
-    let lastUiUpdate = 0;
-
-    const getScreenAngle = (): number => {
-      try {
-        return window.screen?.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0;
-      } catch {
-        return 0;
-      }
-    };
-
-    const handleMotion = (ev: DeviceMotionEvent) => {
-      const acc = ev.acceleration;
-      const ag = ev.accelerationIncludingGravity;
-      const rot = ev.rotationRate;
-      if (!acc && !ag && !rot) return;
-      if (!sensorAliveRef.current) {
-        sensorAliveRef.current = true;
-        setSensorAlive(true);
-      }
-
-      const swing = engine.processMotion(
-        {
-          timestampMs: performance.now(),
-          intervalMs: typeof ev.interval === 'number' && ev.interval > 0 ? ev.interval : undefined,
-          ax: acc?.x,
-          ay: acc?.y,
-          az: acc?.z,
-          agx: ag?.x,
-          agy: ag?.y,
-          agz: ag?.z,
-          rotAlpha: rot?.alpha,
-          rotBeta: rot?.beta,
-          rotGamma: rot?.gamma,
-        },
-        profileRef.current
-      );
-
-      const now = performance.now();
-      if (now - lastUiUpdate > 55) {
-        lastUiUpdate = now;
-        setLiveIntensity(Number(engine.liveIntensity.toFixed(2)));
-      }
-
-      if (swing) {
-        setLastSwing(swing);
-        vibrate(swing.power > 0.8 ? [18, 18, 36] : 24);
-        onSwingRef.current?.(swing);
-      }
-    };
-
-    const handleOrientation = (ev: DeviceOrientationEvent) => {
-      if (ev.beta === null && ev.gamma === null) return;
-      if (!sensorAliveRef.current) {
-        sensorAliveRef.current = true;
-        setSensorAlive(true);
-      }
-
-      const tilt = engine.processOrientation({
-        alpha: ev.alpha,
-        beta: ev.beta,
-        gamma: ev.gamma,
-        screenAngle: getScreenAngle(),
-      });
-
-      const now = performance.now();
-      if (now - lastTiltEmit >= 40) {
-        lastTiltEmit = now;
-        setLiveTilt(tilt);
-        onTiltRef.current?.(tilt);
-      }
-    };
-
-    window.addEventListener('devicemotion', handleMotion);
-    window.addEventListener('deviceorientation', handleOrientation);
-    return () => {
-      window.removeEventListener('devicemotion', handleMotion);
-      window.removeEventListener('deviceorientation', handleOrientation);
-    };
-  }, [options.enabled, status, sensitivity]);
-
   return {
-    status,
-    sensorAlive,
-    sensitivity,
+    status: hub.status,
+    sensorAlive: hub.sensorAlive,
+    sensitivity: hub.sensitivity,
     setSensitivity,
     liveTilt,
     liveIntensity,
     lastSwing,
     recenter,
+    autoRecenter,
+    zeroHeading,
     beginHold,
     releaseHold,
     cancelHold,

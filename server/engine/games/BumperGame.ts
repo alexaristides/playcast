@@ -62,8 +62,9 @@ export class BumperGame extends BaseGame {
       s.y = 0.5 + Math.sin(ang) * dist;
       s.vx = 0;
       s.vy = 0;
-      s.ix = 0;
-      s.iy = 0;
+      // The stick is deliberately NOT reset: it mirrors the player's thumb, which may be holding a
+      // direction across the round break (zeroing it left a held stick dead until it was wiggled).
+      // Bots re-aim every tick anyway.
       s.alive = true;
       s.dashCd = 0;
       s.dashBurst = 0;
@@ -76,9 +77,11 @@ export class BumperGame extends BaseGame {
 
   protected onInput(playerId: string, packet: PlayerInputPacket): void {
     const s = this.skaters[playerId];
-    if (!s || !s.alive) return;
+    if (!s) return;
 
     if (packet.type === 'move') {
+      // Tracked always (also while knocked out / between rounds) so the stick state stays true to
+      // the player's thumb: a release is never lost and a held stick works from the first tick.
       const x = clamp(safeNumber(packet.x, 0), -1, 1);
       const y = clamp(safeNumber(packet.y, 0), -1, 1);
       const mag = Math.hypot(x, y);
@@ -86,6 +89,8 @@ export class BumperGame extends BaseGame {
       s.iy = mag > 1 ? y / mag : y;
       return;
     }
+
+    if (!s.alive || this.intermission > 0) return;
 
     if (packet.type === 'action' && s.dashCd <= 0) {
       let dx = s.ix;
@@ -246,6 +251,16 @@ export class BumperGame extends BaseGame {
           this.handleInput(botId, { type: 'action' });
         }
       }
+    }
+  }
+
+  /** A phone that drops can never send its stick release: stop steering instead of skating on. */
+  public override updatePlayerConnection(playerId: string, connected: boolean): void {
+    super.updatePlayerConnection(playerId, connected);
+    const s = this.skaters[playerId];
+    if (s && !connected) {
+      s.ix = 0;
+      s.iy = 0;
     }
   }
 

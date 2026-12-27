@@ -36,6 +36,20 @@ const PITCHES: PitchSpec[] = [
   { name: 'GOLDEN MONEYBALL 2x!', speed: 0.85, curve: -0.1, golden: true },
 ];
 
+/** Sweet spot of the pitch (pitchZ runs 1.0 at the mound -> 0 at the catcher). */
+const SWEET_Z = 0.15;
+/**
+ * A swing only commits the batter once the ball is this close. Anything earlier is a back-swing / phone
+ * twitch at pitch release: it is ignored and the batter may still swing at this pitch. Between this line
+ * and the hit window (z 0.55 -> 0.37, roughly the last quarter-second) a swing is a genuine EARLY miss.
+ */
+const COMMIT_Z = 0.55;
+
+/** Per-step probability for a bot action tuned as `per50ms` on the old 20 Hz loop, for any tick length. */
+function botChance(per50ms: number, dt: number): boolean {
+  return Math.random() < 1 - Math.pow(1 - per50ms, dt / 0.05);
+}
+
 export class HomeRunGame extends BaseGame {
   private batters: Record<string, BatterState> = {};
   private pitchIdx = 0;
@@ -65,11 +79,21 @@ export class HomeRunGame extends BaseGame {
     const b = this.batters[playerId];
     if (!b || b.swungThisPitch || !this.pitchActive) return;
 
+    // Where the ball was when this batter swung at it on their own TV (see BaseGame.lagFor).
+    const seenZ = this.pitchZ + PITCHES[this.pitchIdx].speed * this.lagFor(playerId);
+
+    if (seenZ > COMMIT_Z) {
+      // Wind-up while the ball has barely left the mound: show the waggle, but don't burn the pitch.
+      if (b.swingAnim <= 0) b.swingAnim = 0.2;
+      this.playerStatus[playerId] = 'Wait for it… swing at the plate!';
+      return;
+    }
+
     b.swungThisPitch = true;
     b.swingAnim = 0.4;
     const spec = PITCHES[this.pitchIdx];
     const mult = spec.golden ? 2 : 1;
-    const err = Math.abs(this.pitchZ - 0.15);
+    const err = Math.abs(seenZ - SWEET_Z);
 
     if (err <= 0.055) {
       const dist = Math.round(randRange(430, 495));
@@ -95,7 +119,7 @@ export class HomeRunGame extends BaseGame {
       b.ballFlight = { active: true, x: 0.5, y: 0.82, vx: randRange(-0.5, 0.5), vy: -0.62, isHr: false };
       this.emitSound('hit');
     } else {
-      b.lastCallout = this.pitchZ > 0.15 ? 'EARLY SWING!' : 'LATE SWING!';
+      b.lastCallout = seenZ > SWEET_Z ? 'EARLY SWING!' : 'LATE SWING!';
       this.emitSound('wrong');
     }
     this.playerStatus[playerId] = b.lastCallout;
@@ -138,21 +162,27 @@ export class HomeRunGame extends BaseGame {
     this.pitchZ -= spec.speed * dt;
     this.pitchX = 0.5 + Math.sin((1 - this.pitchZ) * Math.PI) * spec.curve;
 
-    if (this.pitchZ <= -0.16) {
+    // The pitch stays live a moment longer for batters whose swing is still on its way here.
+    const stillSwinging = this.maxLag((id) => !this.batters[id]?.swungThisPitch);
+    if (this.pitchZ <= -0.16 - spec.speed * stillSwinging) {
       this.pitchActive = false;
       this.pitchIdx += 1;
       this.pitchDelay = 1.45;
       if (this.pitchIdx >= PITCHES.length) {
         this.pitchDelay = 1.2;
+        this.hudMessage = `That was all ${PITCHES.length} pitches!`;
+      } else {
+        // The field already shows the next pitch, so the header must not keep naming the last one.
+        this.hudMessage = `Pitch ${this.pitchIdx + 1}/${PITCHES.length} coming: ${PITCHES[this.pitchIdx].name}. Get set!`;
       }
     }
   }
 
-  protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, _pulse: boolean): void {
     const b = this.batters[botId];
     if (!b || !this.pitchActive || b.swungThisPitch) return;
     // Bot swings near z=0.15 with realistic timing spread
-    if (this.pitchZ <= 0.27 && this.pitchZ >= 0.04 && Math.random() < 0.36) {
+    if (this.pitchZ <= 0.27 && this.pitchZ >= 0.04 && botChance(0.36, dt)) {
       this.handleInput(botId, { type: 'swing' });
     }
   }

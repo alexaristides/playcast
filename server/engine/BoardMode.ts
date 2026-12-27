@@ -11,6 +11,14 @@ import type {
 } from '../../shared/types.js';
 import { pickRandom, randInt } from './BaseGame.js';
 
+/** Seconds before the board acts for a player who cannot / does not act themselves. */
+const BOT_ROLL_DELAY = 1.1;
+const BOT_STAR_DELAY = 1.2;
+/** A dropped phone gets this long (from the moment it dropped) to come back before it is auto-played. */
+const DISCONNECTED_GRACE = 2.5;
+const HUMAN_ROLL_TIMEOUT = 18;
+const HUMAN_STAR_TIMEOUT = 10;
+
 export class BoardMode {
   public turn = 1;
   public readonly maxTurns: number;
@@ -26,6 +34,10 @@ export class BoardMode {
   private lastEvent: BoardStateSnapshot['lastEvent'] = null;
   private pendingStarBuyerId: string | null = null;
   private pendingStepsAfterStar = 0;
+  /** False when the star offer came from a tile effect (shortcut / blizzard / gift): that landing is already resolved. */
+  private pendingStarResolvesLanding = true;
+  /** At most one Star offer per roll (declining it and then being blown back onto the tile must not re-ask). */
+  private starOfferedThisRoll = false;
   private upcomingMinigameId: GameId | null = null;
   private playedMinigames: Set<GameId> = new Set();
   private autoTimer = 0;
@@ -67,6 +79,49 @@ export class BoardMode {
           presentsOpened: 0,
         };
       }
+      // A player who joins (or rejoins under a new id) mid-board gets turns too: they roll last.
+      // If everyone already rolled this turn they simply start rolling next turn.
+      if (!this.rollOrder.includes(p.id)) {
+        this.rollOrder.push(p.id);
+      }
+    }
+    this.pruneDepartedRollers();
+  }
+
+  /**
+   * Keeps the board's private roster in step with the room when a phone drops or comes back.
+   * A dropped phone is then auto-rolled quickly; a phone that returns during its own turn
+   * gets its full turn time again instead of being auto-rolled a second later.
+   */
+  public setPlayerConnected(playerId: string, connected: boolean): void {
+    const p = this.players.find((pl) => pl.id === playerId);
+    if (!p || p.connected === connected) return;
+    p.connected = connected;
+    const isTheirTurn =
+      (this.subPhase === 'rolling' && this.getActiveRollerId() === playerId) ||
+      (this.subPhase === 'star_offer' && this.pendingStarBuyerId === playerId);
+    // Dropped on their own turn: the short grace period starts now (a page refresh can still make
+    // it back). Returned on their own turn: they get their full turn time again.
+    if (isTheirTurn) this.autoTimer = 0;
+  }
+
+  /** Drops players who left the room from the roll order (never the one whose roll is mid-resolution). */
+  private pruneDepartedRollers(): void {
+    const present = new Set(this.players.map((p) => p.id));
+    const midResolution = this.subPhase === 'resolving' || this.subPhase === 'star_offer';
+    for (let i = this.rollOrder.length - 1; i >= 0; i--) {
+      if (present.has(this.rollOrder[i])) continue;
+      if (midResolution && i === this.rollCursor) continue;
+      this.rollOrder.splice(i, 1);
+      if (i < this.rollCursor) {
+        this.rollCursor -= 1;
+      } else if (i === this.rollCursor && this.subPhase === 'rolling') {
+        // The player whose turn it was left: the next roller starts with a fresh turn clock.
+        this.autoTimer = 0;
+      }
+    }
+    if (this.subPhase === 'rolling' && this.rollCursor >= this.rollOrder.length) {
+      this.beginMinigameSelection();
     }
   }
 
@@ -84,8 +139,8 @@ export class BoardMode {
       const rollerId = this.getActiveRollerId();
       if (!rollerId) return {};
       const player = this.players.find((p) => p.id === rollerId);
-      const isAuto = !player || player.isBot || !player.connected;
-      if ((isAuto && this.autoTimer >= 1.1) || this.autoTimer >= 18) {
+      const delay = !player || player.isBot ? BOT_ROLL_DELAY : !player.connected ? DISCONNECTED_GRACE : HUMAN_ROLL_TIMEOUT;
+      if (this.autoTimer >= delay) {
         this.rollDice(rollerId);
       }
       return {};
@@ -93,8 +148,8 @@ export class BoardMode {
 
     if (this.subPhase === 'star_offer') {
       const buyer = this.players.find((p) => p.id === this.pendingStarBuyerId);
-      const isAuto = !buyer || buyer.isBot || !buyer.connected;
-      if ((isAuto && this.autoTimer >= 1.2) || this.autoTimer >= 10) {
+      const delay = !buyer || buyer.isBot ? BOT_STAR_DELAY : !buyer.connected ? DISCONNECTED_GRACE : HUMAN_STAR_TIMEOUT;
+      if (this.autoTimer >= delay) {
         this.respondStarOffer(this.pendingStarBuyerId ?? '', true);
       }
       return {};
@@ -130,6 +185,7 @@ export class BoardMode {
     st.lastRoll = roll;
     st.hasRolledThisTurn = true;
     this.autoTimer = 0;
+    this.starOfferedThisRoll = false;
 
     // Walk step by step checking star pass
     let stepsLeft = roll;
@@ -144,15 +200,7 @@ export class BoardMode {
       }
 
       if (st.tileIndex === this.starTileIndex && st.coins >= this.starCost) {
-        this.pendingStarBuyerId = playerId;
-        this.pendingStepsAfterStar = stepsLeft;
-        this.subPhase = 'star_offer';
-        this.pushEvent(
-          playerId,
-          'Christmas Star Spotted!',
-          `${this.playerName(playerId)} reached the Star Tree! Buy a Star for ${this.starCost} coins?`,
-          'star'
-        );
+        this.offerStar(playerId, stepsLeft, true);
         return true;
       }
     }
@@ -197,11 +245,36 @@ export class BoardMode {
     }
 
     this.pendingStarBuyerId = null;
-    this.resolveLandingTile(playerId, st.lastRoll ?? 1, buy);
+    if (!this.pendingStarResolvesLanding) {
+      // The offer came from a shortcut / blizzard / gift landing whose own effect already resolved.
+      this.pendingStarResolvesLanding = true;
+      this.subPhase = 'resolving';
+      this.autoTimer = 0;
+      return true;
+    }
+    // If the roll ended exactly on the Star tile and the player declined, keep the "Saved Coins"
+    // banner instead of replacing it with "Need N coins to buy a Star".
+    const declinedOnStarTile = !buy && st.tileIndex === this.starTileIndex;
+    this.resolveLandingTile(playerId, st.lastRoll ?? 1, buy, declinedOnStarTile);
     return true;
   }
 
-  private resolveLandingTile(playerId: string, roll: number, keepStarBanner = false): void {
+  private offerStar(playerId: string, stepsLeft: number, resolvesLanding: boolean): void {
+    this.pendingStarBuyerId = playerId;
+    this.pendingStepsAfterStar = stepsLeft;
+    this.pendingStarResolvesLanding = resolvesLanding;
+    this.starOfferedThisRoll = true;
+    this.subPhase = 'star_offer';
+    this.autoTimer = 0;
+    this.pushEvent(
+      playerId,
+      'Christmas Star Spotted!',
+      `${this.playerName(playerId)} reached the Star Tree! Buy a Star for ${this.starCost} coins?`,
+      'star'
+    );
+  }
+
+  private resolveLandingTile(playerId: string, roll: number, keepStarBanner = false, declinedStarHere = false): void {
     const st = this.states[playerId];
     const tile = BOARD_TILES[st.tileIndex];
     const name = this.playerName(playerId);
@@ -209,6 +282,7 @@ export class BoardMode {
     this.autoTimer = 0;
 
     if (!tile) return;
+    const landedTileIndex = st.tileIndex;
 
     switch (tile.type) {
       case 'start':
@@ -282,12 +356,15 @@ export class BoardMode {
       case 'star_spot': {
         if (!keepStarBanner) {
           if (st.tileIndex === this.starTileIndex) {
-            this.pushEvent(
-              playerId,
-              `${name} visited the Star Tree`,
-              `Need ${this.starCost} Coins to buy a Star (have ${st.coins}).`,
-              'neutral'
-            );
+            // (After declining the offer the "Saved Coins" banner stays; "Need N coins" would be wrong.)
+            if (!declinedStarHere) {
+              this.pushEvent(
+                playerId,
+                `${name} visited the Star Tree`,
+                `Need ${this.starCost} Coins to buy a Star (have ${st.coins}).`,
+                'neutral'
+              );
+            }
           } else {
             st.coins += 3;
             this.pushEvent(playerId, `${name} rested at ${tile.label}`, '+3 Coins!', 'good');
@@ -295,6 +372,17 @@ export class BoardMode {
         }
         break;
       }
+    }
+
+    // A shortcut / blizzard / gift that drops you ON the Star tile offers the Star exactly like
+    // landing there with the dice does (it used to be silently skipped).
+    if (
+      !this.starOfferedThisRoll &&
+      st.tileIndex !== landedTileIndex &&
+      st.tileIndex === this.starTileIndex &&
+      st.coins >= this.starCost
+    ) {
+      this.offerStar(playerId, 0, false);
     }
   }
 
@@ -307,6 +395,11 @@ export class BoardMode {
       return;
     }
 
+    this.beginMinigameSelection();
+  }
+
+  private beginMinigameSelection(): void {
+    this.autoTimer = 0;
     // Everyone rolled this turn — select a minigame!
     let pool = GAME_IDS.filter((id) => !this.playedMinigames.has(id));
     if (pool.length === 0) {
@@ -349,6 +442,9 @@ export class BoardMode {
       st.hasRolledThisTurn = false;
       st.lastRoll = null;
     }
+    // New turn: forget anyone who left the room while their last roll was still resolving.
+    const present = new Set(this.players.map((p) => p.id));
+    this.rollOrder = this.rollOrder.filter((id) => present.has(id));
     this.subPhase = 'rolling';
     this.pushEvent(
       this.rollOrder[0] ?? '',
@@ -365,7 +461,14 @@ export class BoardMode {
     const list = this.players.map((p) => ({ p, st: this.states[p.id] })).filter((x) => Boolean(x.st));
 
     if (list.length > 0) {
-      const maestro = [...list].sort((a, b) => b.st.minigameWins - a.st.minigameWins)[0];
+      // Ties are broken by a fair random draw (they used to always go to the earliest joiner).
+      const pickBest = (cmp: (a: (typeof list)[number], b: (typeof list)[number]) => number) => {
+        const sortedList = [...list].sort(cmp);
+        const tied = sortedList.filter((x) => cmp(sortedList[0], x) === 0);
+        return pickRandom(tied);
+      };
+
+      const maestro = pickBest((a, b) => b.st.minigameWins - a.st.minigameWins);
       maestro.st.stars += 1;
       awards.push({
         title: 'Minigame Maestro Star',
@@ -374,7 +477,7 @@ export class BoardMode {
         icon: '🏆',
       });
 
-      const explorer = [...list].sort((a, b) => b.st.totalMoved - a.st.totalMoved)[0];
+      const explorer = pickBest((a, b) => b.st.totalMoved - a.st.totalMoved);
       explorer.st.stars += 1;
       awards.push({
         title: 'North Pole Explorer Star',
@@ -383,7 +486,7 @@ export class BoardMode {
         icon: '🧭',
       });
 
-      const richOrLucky = [...list].sort((a, b) => b.st.presentsOpened - a.st.presentsOpened || b.st.coins - a.st.coins)[0];
+      const richOrLucky = pickBest((a, b) => b.st.presentsOpened - a.st.presentsOpened || b.st.coins - a.st.coins);
       richOrLucky.st.stars += 1;
       awards.push({
         title: "Santa's Lucky Elf Star",

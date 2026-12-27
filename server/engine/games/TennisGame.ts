@@ -8,6 +8,8 @@ interface CourtPlayer {
   x: number; // 0.12..0.88 dynamic court position!
   y: number; // 0.82 or 0.18
   swingAnim: number;
+  /** Seconds until this player may swing again (short after a clean hit, longer after a whiff). */
+  swingLock: number;
   lastStroke: 'forehand' | 'backhand' | 'lob';
   smashes: number;
   returns: number;
@@ -16,6 +18,29 @@ interface CourtPlayer {
 }
 
 type ShotType = 'flat' | 'smash' | 'topspin' | 'slice' | 'lob';
+
+/** Recovery after a swing that connected (same 0.2 s as before). */
+const HIT_RECOVERY_SEC = 0.2;
+/**
+ * Recovery after a swing that hit nothing. Long enough that waving the phone non-stop only gets a real
+ * swing in every half second or so (and so misses fast balls), short enough that one honest early
+ * swing can still be followed by a second attempt inside the generous hit window.
+ */
+const WHIFF_LOCKOUT_SEC = 0.5;
+/**
+ * Swinging again while still recovering is flailing: each such swing adds a little to the recovery
+ * (capped). A single impatient extra swing barely matters; non-stop shaking keeps the racket tied up,
+ * so it cannot cover the whole (deliberately generous) hit window the way one timed swing does.
+ */
+const FLAIL_EXTEND_SEC = 0.15;
+const MAX_SWING_LOCK_SEC = 0.9;
+/** Recovery this long can only come from repeated flailing: time to tell the player why nothing connects. */
+const FLAIL_WARN_SEC = 0.6;
+
+/** Per-step probability for a bot action tuned as `per50ms` on the old 20 Hz loop, for any tick length. */
+function botChance(per50ms: number, dt: number): boolean {
+  return Math.random() < 1 - Math.pow(1 - per50ms, dt / 0.05);
+}
 
 export class TennisGame extends BaseGame {
   private courtPlayers: Record<string, CourtPlayer> = {};
@@ -65,6 +90,7 @@ export class TennisGame extends BaseGame {
           x: homeX,
           y,
           swingAnim: 0,
+          swingLock: 0,
           lastStroke: 'forehand',
           smashes: 0,
           returns: 0,
@@ -127,7 +153,15 @@ export class TennisGame extends BaseGame {
     const cp = this.courtPlayers[playerId];
     if (!cp) return;
     if (packet.type !== 'swing' && packet.type !== 'action') return;
-    if (cp.swingAnim > 0.16) return;
+    if (cp.swingLock > 0) {
+      cp.swingLock = Math.min(MAX_SWING_LOCK_SEC, cp.swingLock + FLAIL_EXTEND_SEC);
+      if (cp.swingLock >= FLAIL_WARN_SEC) {
+        cp.lastCallout = 'TOO WILD!';
+        cp.calloutTimer = 0.75;
+        this.playerStatus[playerId] = 'Too wild! ONE clean swing as the ball arrives';
+      }
+      return;
+    }
 
     const rawDir = clamp(safeNumber(packet.dir, 0), -1, 1);
     const rawPower = clamp(safeNumber(packet.power, 0.74), 0.35, 1.0);
@@ -145,6 +179,8 @@ export class TennisGame extends BaseGame {
         : 'forehand';
 
     cp.swingAnim = 0.36;
+    // Assume a whiff; a clean hit below shortens this to the normal recovery.
+    cp.swingLock = WHIFF_LOCKOUT_SEC;
     cp.lastStroke = stroke;
     this.emitSound('whoosh');
 
@@ -152,7 +188,10 @@ export class TennisGame extends BaseGame {
     if (this.ball.targetPlayerId !== playerId) return;
 
     // Wii Sports Tennis timing window (0.44..1.14) — early pulls cross, center smashes, late pushes line!
-    const timingDelta = this.ball.progress - 0.86; // negative = early, 0 = sweet spot, positive = late
+    // Judged against the ball as this player saw it when they swung, not as it is now: the picture
+    // takes time to reach their TV and the swing takes time to get back (see BaseGame.lagFor).
+    const seenProgress = this.ball.progress - this.lagFor(playerId) / this.ball.flightDuration;
+    const timingDelta = seenProgress - 0.86; // negative = early, 0 = sweet spot, positive = late
     const timingErr = Math.abs(timingDelta);
 
     // If defender was forced way out of position by a sharp corner winner, require slightly tighter reach!
@@ -207,6 +246,7 @@ export class TennisGame extends BaseGame {
       (isPerfect ? 35 + this.ball.rally * 3 : isGood ? 22 + this.ball.rally * 2 : 12) + cornerBonus;
     this.addScore(playerId, points);
     cp.returns += 1;
+    cp.swingLock = HIT_RECOVERY_SEC;
 
     // Speed & flight duration faithfully reflect swing velocity & shot type!
     const speedMph = Math.round(
@@ -278,6 +318,7 @@ export class TennisGame extends BaseGame {
   protected onTick(dt: number): void {
     for (const cp of Object.values(this.courtPlayers)) {
       if (cp.swingAnim > 0) cp.swingAnim = Math.max(0, cp.swingAnim - dt);
+      if (cp.swingLock > 0) cp.swingLock = Math.max(0, cp.swingLock - dt);
       if (cp.calloutTimer > 0) {
         cp.calloutTimer = Math.max(0, cp.calloutTimer - dt);
         if (cp.calloutTimer === 0) cp.lastCallout = '';
@@ -313,12 +354,17 @@ export class TennisGame extends BaseGame {
 
     // Distinct vertical arc per shot type (High Lob vs Low Blazing Smash vs Topspin Dip)
     const peakZ = this.ball.isLob ? 0.72 : this.ball.isSmash ? 0.22 : this.ball.shotType === 'topspin' ? 0.34 : 0.42;
-    this.ball.z =
+    this.ball.z = Math.max(
+      0,
       t < 0.74
         ? Math.sin((t / 0.74) * Math.PI) * peakZ
-        : Math.sin(((t - 0.74) / 0.36) * Math.PI) * (this.ball.shotType === 'topspin' ? 0.22 : 0.15);
+        : Math.sin(((t - 0.74) / 0.36) * Math.PI) * (this.ball.shotType === 'topspin' ? 0.22 : 0.15)
+    );
 
-    if (this.ball.progress >= 1.12) {
+    // The ball is lost once it is past the receiver. A swing made as it passed on their TV is still
+    // on its way here, so the point waits for exactly that long before it is awarded.
+    const lostAt = 1.12 + this.lagFor(this.ball.targetPlayerId) / this.ball.flightDuration;
+    if (this.ball.progress >= lostAt) {
       const hitter = this.courtPlayers[this.ball.lastHitterId];
       const missed = this.courtPlayers[this.ball.targetPlayerId];
       if (hitter) {
@@ -340,10 +386,10 @@ export class TennisGame extends BaseGame {
     }
   }
 
-  protected onBotStep(botId: string, _dt: number, _pulse: boolean): void {
+  protected onBotStep(botId: string, dt: number, _pulse: boolean): void {
     if (this.ball.servePause > 0) return;
     if (this.ball.targetPlayerId !== botId) return;
-    if (this.ball.progress >= 0.76 && this.ball.progress <= 0.96 && Math.random() < 0.42) {
+    if (this.ball.progress >= 0.76 && this.ball.progress <= 0.96 && botChance(0.42, dt)) {
       const aimDir = randRange(-0.92, 0.92);
       this.handleInput(botId, {
         type: 'swing',
@@ -395,6 +441,7 @@ export class TennisGame extends BaseGame {
           x: Number(cp.x.toFixed(3)),
           y: Number(cp.y.toFixed(3)),
           swingAnim: Number(cp.swingAnim.toFixed(2)),
+          swingLock: Number(cp.swingLock.toFixed(2)),
           lastStroke: cp.lastStroke,
           lastCallout: cp.lastCallout,
           isTarget: this.ball.targetPlayerId === p.id,

@@ -17,8 +17,15 @@ export const MotionCalibrationSheet: React.FC<MotionCalibrationSheetProps> = ({ 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-[2rem] glass-dark border border-white/25 text-white p-5 shadow-2xl space-y-4 animate-pop-in">
+    <div
+      data-testid="motion-sheet"
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm max-h-full overflow-y-auto overscroll-contain rounded-[2rem] glass-dark border border-white/25 text-white p-4 sm:p-5 shadow-2xl space-y-4 animate-pop-in"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/35 flex items-center justify-center">
@@ -51,6 +58,12 @@ export const MotionCalibrationSheet: React.FC<MotionCalibrationSheetProps> = ({ 
           </div>
         )}
 
+        {motion.status === 'unsupported' && (
+          <div className="p-3 rounded-2xl bg-white/10 border border-white/20 text-xs font-semibold leading-snug">
+            This device has no motion sensors, so games use touch controls.
+          </div>
+        )}
+
         {motion.status === 'prompt' && (
           <button
             data-testid="enable-motion-btn"
@@ -63,8 +76,9 @@ export const MotionCalibrationSheet: React.FC<MotionCalibrationSheetProps> = ({ 
         )}
 
         {motion.status === 'denied' && (
-          <div className="p-3 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-xs font-semibold">
-            Motion permission was declined. Close &amp; reopen Safari tab to allow Motion &amp; Orientation access.
+          <div className="p-3 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-xs font-semibold leading-snug">
+            Motion access was declined, so games use touch controls. To switch motion on, fully close this browser
+            tab, open the game link again and choose <strong>Allow</strong> when asked.
           </div>
         )}
 
@@ -72,7 +86,7 @@ export const MotionCalibrationSheet: React.FC<MotionCalibrationSheetProps> = ({ 
         <div className="rounded-2xl wii-chassis border border-white/15 p-4 flex flex-col items-center gap-3">
           <div className="text-[11px] font-black uppercase tracking-wider opacity-80 flex items-center gap-1.5">
             {motion.sensorAlive && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-            <span>Live Gyro Horizon · {motion.sensorAlive ? 'Sensors Active' : 'Move Phone to Test'}</span>
+            <span>Live Gyro Horizon · {motion.sensorAlive ? 'Sensors Active' : 'Waiting for Sensors'}</span>
           </div>
 
           <div className="relative w-36 h-36 rounded-full bg-sky-950/70 border-2 border-sky-400/45 flex items-center justify-center shadow-inner">
@@ -82,7 +96,7 @@ export const MotionCalibrationSheet: React.FC<MotionCalibrationSheetProps> = ({ 
             <div
               className="absolute w-7 h-7 rounded-full bg-amber-400 border-2 border-white shadow-[0_0_12px_rgba(250,204,21,0.7)] transition-transform duration-75"
               style={{
-                transform: `translate(${motion.liveTilt.steerX * 52}px, ${motion.liveTilt.aimY * 52}px)`,
+                transform: `translate(${motion.liveTilt.steerX * 52}px, ${-motion.liveTilt.aimY * 52}px)`,
               }}
             />
           </div>

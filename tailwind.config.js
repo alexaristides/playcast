@@ -2,6 +2,15 @@ export default {
   content: ['./client/index.html', './client/src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      screens: {
+        // Fixed, no-scroll "console" lobby: only when the window is both wide and tall enough for it.
+        // Phones, short laptop windows and split-screen get a normal scrolling page instead.
+        console: { raw: '(min-width: 768px) and (min-height: 600px)' },
+        // Room for a side panel next to the main stage (board map + standings).
+        wide: { raw: '(min-width: 1024px) and (min-height: 600px)' },
+        // Enough height for the full-size podium (a 1080p TV, not a 720p one or a laptop).
+        tall: { raw: '(min-height: 860px)' },
+      },
       fontFamily: {
         arcade: ['"Titan One"', '"Fredoka"', 'system-ui', 'sans-serif'],
         display: ['"Fredoka"', '"Nunito"', 'system-ui', '-apple-system', 'sans-serif'],

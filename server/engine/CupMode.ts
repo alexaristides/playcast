@@ -51,7 +51,14 @@ export class CupMode {
 
   public getCurrentGameId(): GameId {
     if (this.isShuffle && this.currentIndex >= this.gameIds.length) {
-      this.gameIds = [...this.gameIds, ...this.shuffledGames()];
+      const next = this.shuffledGames();
+      // Never open a fresh shuffle with the game that just closed the previous one (no back-to-back repeat).
+      const last = this.gameIds[this.gameIds.length - 1];
+      if (next.length > 1 && next[0] === last) {
+        const swapWith = 1 + Math.floor(Math.random() * (next.length - 1));
+        [next[0], next[swapWith]] = [next[swapWith], next[0]];
+      }
+      this.gameIds = [...this.gameIds, ...next];
     }
     return this.gameIds[this.currentIndex] ?? GAME_IDS[0];
   }

@@ -25,6 +25,18 @@ export class PlaycastRoomDO extends DurableObject<Env> {
         onRoomState: (_code, snapshot) => this.broadcast('room:state', snapshot),
         onGameState: (_code, snapshot) => this.broadcast('game:state', snapshot),
         onLobbyReaction: (_code, reaction) => this.broadcast('lobby:reaction', reaction),
+        sendTo: (socketIds, event, payload) => {
+          const serialized = JSON.stringify({ e: event, p: payload });
+          for (const id of socketIds) {
+            const entry = this.clients.get(id);
+            if (!entry) continue;
+            try {
+              if (entry.ws.readyState === WebSocket.OPEN) entry.ws.send(serialized);
+            } catch {
+              // ignore broken socket
+            }
+          }
+        },
       });
     } else if (originUrl) {
       this.roomManager.setJoinBaseUrl(originUrl);
