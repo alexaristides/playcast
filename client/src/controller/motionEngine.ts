@@ -146,12 +146,12 @@ const PROFILE_TUNING: Record<SwingProfile, ProfileTuning> = {
   // real swing produce a second burst 200-400 ms later; the servers treat extra swings as flailing
   // (tennis) or an off-beat slip (tug), so those games wait a little longer before listening again.
   bowling: { accelThreshold: 8.5, gyroThreshold: 175, captureWindowMs: 110, cooldownMs: 560, powerMaxAccel: 26, powerMaxGyro: 480 },
-  // Tennis: high enough that turning the phone to aim is not read as a swing
-  tennis: { accelThreshold: 7.2, gyroThreshold: 180, captureWindowMs: 58, cooldownMs: 450, powerMaxAccel: 24, powerMaxGyro: 480 },
+  // Tennis: crisp living-room wrist & forearm swings while still well above aiming turns & hand tremor
+  tennis: { accelThreshold: 5.4, gyroThreshold: 125, captureWindowMs: 52, cooldownMs: 450, powerMaxAccel: 22, powerMaxGyro: 440 },
   golf: { accelThreshold: 6.8, gyroThreshold: 135, captureWindowMs: 115, cooldownMs: 560, powerMaxAccel: 24, powerMaxGyro: 430 },
-  bat: { accelThreshold: 7.4, gyroThreshold: 155, captureWindowMs: 38, cooldownMs: 450, powerMaxAccel: 25, powerMaxGyro: 480 },
-  fishing: { accelThreshold: 6.8, gyroThreshold: 135, captureWindowMs: 65, cooldownMs: 300, powerMaxAccel: 22, powerMaxGyro: 400 },
-  reflex: { accelThreshold: 6.2, gyroThreshold: 130, captureWindowMs: 22, cooldownMs: 400, powerMaxAccel: 20, powerMaxGyro: 380 },
+  bat: { accelThreshold: 5.8, gyroThreshold: 130, captureWindowMs: 36, cooldownMs: 450, powerMaxAccel: 24, powerMaxGyro: 450 },
+  fishing: { accelThreshold: 6.2, gyroThreshold: 125, captureWindowMs: 65, cooldownMs: 300, powerMaxAccel: 22, powerMaxGyro: 400 },
+  reflex: { accelThreshold: 4.5, gyroThreshold: 95, captureWindowMs: 22, cooldownMs: 400, powerMaxAccel: 18, powerMaxGyro: 350 },
   tug: { accelThreshold: 6.8, gyroThreshold: 125, captureWindowMs: 60, cooldownMs: 420, powerMaxAccel: 22, powerMaxGyro: 380 },
   dice: { accelThreshold: 7.8, gyroThreshold: 145, captureWindowMs: 85, cooldownMs: 520, powerMaxAccel: 24, powerMaxGyro: 420 },
   generic: { accelThreshold: 7.2, gyroThreshold: 145, captureWindowMs: 80, cooldownMs: 360, powerMaxAccel: 25, powerMaxGyro: 440 },

@@ -45,11 +45,22 @@ async function main() {
     await p1.getByTestId('phone-practice-homerun').click();
     await tv.getByTestId('practice-hud-badge').waitFor({ state: 'visible', timeout: 10000 });
     await tv.getByTestId('restart-practice-btn').waitFor({ state: 'visible', timeout: 6000 });
+    await tv.getByRole('button', { name: /Start now/ }).click().catch(() => {});
     await tv.waitForTimeout(1600);
     await tv.screenshot({ path: 'test-artifacts/live-cf-tv-solo-baseball.png' });
     await tv.locator('button[title="Exit to Lobby"]').first().click();
     await tv.getByText('Players (1/8)').waitFor({ state: 'visible', timeout: 8000 });
     console.log('LIVE CLOUDFLARE 1-PLAYER SOLO PRACTICE BASEBALL OK!');
+
+    // 1b. Verify Solo Practice Trivia touch pick works immediately on live Cloudflare!
+    await p1.getByTestId('phone-practice-trivia').click();
+    await tv.getByRole('button', { name: /Start now/ }).click().catch(() => {});
+    await p1.getByTestId('trivia-choice-1').waitFor({ state: 'visible', timeout: 10000 });
+    await p1.getByTestId('trivia-choice-1').tap().catch(() => p1.getByTestId('trivia-choice-1').click());
+    await p1.getByText('LOCKED').waitFor({ state: 'visible', timeout: 5000 });
+    await tv.locator('button[title="Exit to Lobby"]').first().click();
+    await tv.getByText('Players (1/8)').waitFor({ state: 'visible', timeout: 8000 });
+    console.log('LIVE CLOUDFLARE SOLO PRACTICE TRIVIA TOUCH PICK OK!');
 
     // 2. Join P2 and verify 1-at-a-time 2-player Bowling live!
     await p2.goto(`https://fun.geniustechnologies.uk/play/${code}`, { waitUntil: 'networkidle' });

@@ -76,11 +76,22 @@ export function handleClientEvent(
     return;
   }
 
-  if (event === 'player:update_profile') {
+  const requirePlayer = () => {
     const room = roomManager.getRoomBySocket(socketId);
     const player = room?.getPlayerBySocket(socketId);
-    if (!room || !player) return;
-    room.updateProfile(player.id, payload as {
+    if (!room || !player) {
+      // If a phone reconnected after a network blip or DO restart without re-claiming its seat,
+      // tell it immediately instead of silently black-holing taps & swings!
+      cb.sendToClient('session:rejoin_needed', {});
+      return null;
+    }
+    return { room, player };
+  };
+
+  if (event === 'player:update_profile') {
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    ctx.room.updateProfile(ctx.player.id, payload as {
       name?: string;
       avatarId?: string;
       hatId?: string;
@@ -91,18 +102,16 @@ export function handleClientEvent(
   }
 
   if (event === 'player:lobby_reaction') {
-    const room = roomManager.getRoomBySocket(socketId);
-    const player = room?.getPlayerBySocket(socketId);
-    if (!room || !player) return;
-    room.triggerLobbyReaction(player.id, (payload.kind as LobbyReactionEvent['kind']) ?? 'confetti');
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    ctx.room.triggerLobbyReaction(ctx.player.id, (payload.kind as LobbyReactionEvent['kind']) ?? 'confetti');
     return;
   }
 
   if (event === 'player:ready') {
-    const room = roomManager.getRoomBySocket(socketId);
-    const player = room?.getPlayerBySocket(socketId);
-    if (!room || !player) return;
-    room.handlePlayerReady(player.id);
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    ctx.room.handlePlayerReady(ctx.player.id);
     return;
   }
 
@@ -115,26 +124,23 @@ export function handleClientEvent(
   }
 
   if (event === 'game:input') {
-    const room = roomManager.getRoomBySocket(socketId);
-    const player = room?.getPlayerBySocket(socketId);
-    if (!room || !player) return;
-    room.handleGameInput(player.id, payload as PlayerInputPacket);
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    ctx.room.handleGameInput(ctx.player.id, payload as PlayerInputPacket);
     return;
   }
 
   if (event === 'board:roll') {
-    const room = roomManager.getRoomBySocket(socketId);
-    const player = room?.getPlayerBySocket(socketId);
-    if (!room || !player) return;
-    room.handleBoardRoll(player.id);
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    ctx.room.handleBoardRoll(ctx.player.id);
     return;
   }
 
   if (event === 'board:star_decision') {
-    const room = roomManager.getRoomBySocket(socketId);
-    const player = room?.getPlayerBySocket(socketId);
-    if (!room || !player) return;
-    room.handleBoardStarDecision(player.id, Boolean(payload.buy));
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    ctx.room.handleBoardStarDecision(ctx.player.id, Boolean(payload.buy));
     return;
   }
 

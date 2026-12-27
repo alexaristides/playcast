@@ -89,7 +89,11 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [showHowTo, setShowHowTo] = useState(false);
   const [scorePop, setScorePop] = useState<string>('');
   const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
+  const [phoneShake, setPhoneShake] = useState<{ key: number; px: number }>({ key: 0, px: 0 });
   const prevScoreRef = React.useRef<number>(0);
+  const lastImpactIdRef = React.useRef<number>(-1);
+  const sessionRef = React.useRef<{ code: string; token: string; name?: string } | null>(null);
+  const lastRejoinAttemptRef = React.useRef<number>(0);
   const typedOnIosRef = React.useRef<boolean>(false);
   const isIosDevice = detectMobilePlatform() === 'ios';
 
@@ -106,14 +110,24 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   useEffect(() => {
     const socket = getSocket();
 
-    const tryAutoRejoin = () => {
+    const tryAutoRejoin = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastRejoinAttemptRef.current < 550) return;
+      lastRejoinAttemptRef.current = now;
       try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-        const targetCode = (initialRoomCode || saved.code || '').toUpperCase();
-        if (saved.token && targetCode && saved.code === targetCode) {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') as {
+          code?: string;
+          token?: string;
+          name?: string;
+        };
+        const mem = sessionRef.current;
+        const targetCode = (mem?.code || initialRoomCode || saved.code || '').toUpperCase();
+        const token = mem?.token || (saved.code === targetCode ? saved.token : undefined);
+        const savedName = mem?.name || saved.name;
+        if (token && targetCode) {
           socket.emit(
             'player:join',
-            { code: targetCode, token: saved.token, name: saved.name },
+            { code: targetCode, token, name: savedName },
             (rawResp: unknown) => {
               const resp = rawResp as {
                 ok?: boolean;
@@ -126,19 +140,19 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 setJoinedPlayer(resp.player);
                 setRoom(resp.room);
                 setRoomCode(resp.room.code);
-                // The room may have issued a fresh seat (for example after the host restarted it).
-                if (resp.token && resp.token !== saved.token) {
-                  try {
-                    localStorage.setItem(
-                      STORAGE_KEY,
-                      JSON.stringify({ code: resp.room.code, token: resp.token, name: resp.player.name })
-                    );
-                  } catch {
-                    // ignore
-                  }
+                const nextToken = resp.token || token;
+                sessionRef.current = { code: resp.room.code, token: nextToken, name: resp.player.name };
+                try {
+                  localStorage.setItem(
+                    STORAGE_KEY,
+                    JSON.stringify({ code: resp.room.code, token: nextToken, name: resp.player.name })
+                  );
+                } catch {
+                  // ignore private browsing
                 }
               } else if (resp?.ok === false && /not found/i.test(resp.error ?? '')) {
                 // The party is over: go back to the join screen instead of a dead controller.
+                sessionRef.current = null;
                 setJoinedPlayer(null);
                 setRoom(null);
                 setGameSnap(null);
@@ -151,19 +165,22 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       }
     };
 
-    // After the connection drops (Wi-Fi blip, phone locked) the server has forgotten which player
-    // this phone is, so the saved seat has to be claimed again or every input would be ignored.
+    // After ANY reconnect (Wi-Fi blip, iPhone lock/unlock, DO restart) OR if the server ever says
+    // our socket lost its player binding, immediately re-claim our seat so inputs are NEVER dropped!
     let needsRejoin = false;
     const onConnect = () => {
       setConnected(true);
-      if (needsRejoin) {
+      if (needsRejoin || sessionRef.current) {
         needsRejoin = false;
-        tryAutoRejoin();
+        tryAutoRejoin(true);
       }
     };
     const onDisconnect = () => {
       setConnected(false);
       needsRejoin = true;
+    };
+    const onRejoinNeeded = () => {
+      tryAutoRejoin(false);
     };
 
     const onRoomState = (raw: unknown) => {
@@ -184,10 +201,11 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('session:rejoin_needed', onRejoinNeeded);
     socket.on('room:state', onRoomState);
     socket.on('game:state', onGameState);
 
-    tryAutoRejoin();
+    tryAutoRejoin(true);
     // iPhones remember "Allow motion" for the browser session, but each freshly loaded page must ask
     // again. This asks silently, so motion is already on after the clean reload that follows joining.
     void restoreMotionPermission();
@@ -195,6 +213,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      socket.off('session:rejoin_needed', onRejoinNeeded);
       socket.off('room:state', onRoomState);
       socket.off('game:state', onGameState);
     };
@@ -240,6 +259,9 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
         if (!resp?.ok || !resp.player || !resp.room) {
           setJoinError(resp?.error || 'Could not join room');
           return;
+        }
+        if (resp.token) {
+          sessionRef.current = { code: resp.room.code, token: resp.token, name: resp.player.name };
         }
         try {
           localStorage.setItem(
@@ -344,6 +366,26 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       return () => clearTimeout(t);
     }
   }, [myStatus, joinedPlayer, room?.phase]);
+
+  // Power-scaled phone screen shake + haptic pulse whenever a hit/smash/strike impacts!
+  useEffect(() => {
+    const imp = gameSnap?.impact;
+    if (!imp || !joinedPlayer || room?.phase !== 'playing') return;
+    if (imp.id === lastImpactIdRef.current) return;
+    lastImpactIdRef.current = imp.id;
+    // Full kick for the player who hit the ball (or everyone on a mega moonshot/strike!)
+    const isMine = !imp.playerId || imp.playerId === joinedPlayer.id;
+    const isMega = imp.kind === 'moonshot' || imp.kind === 'bowl_strike' || imp.kind === 'tennis_smash';
+    if (!isMine && !isMega) return;
+    const scale = isMine ? 1 : 0.45;
+    const px = Math.max(3, Math.round((4 + imp.power * 16) * scale));
+    setPhoneShake({ key: imp.id, px });
+    if (imp.power >= 0.82) vibrate([28, 18, 48]);
+    else if (imp.power >= 0.52) vibrate([18, 14, 28]);
+    else vibrate(16);
+    const t = setTimeout(() => setPhoneShake((cur) => (cur.key === imp.id ? { key: cur.key, px: 0 } : cur)), 340);
+    return () => clearTimeout(t);
+  }, [gameSnap?.impact, joinedPlayer, room?.phase]);
 
   const selectedColorHex = PLAYER_COLORS.find((c) => c.id === colorId)?.hex ?? PLAYER_COLORS[0].hex;
 
@@ -520,7 +562,15 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   // ======================================================
   return (
     <div
+      key={phoneShake.px > 0 ? undefined : undefined}
+      style={
+        phoneShake.px > 0
+          ? ({ '--phone-shake-px': `${phoneShake.px}px` } as React.CSSProperties)
+          : undefined
+      }
       className={`h-viewport w-full theme-christmas text-white flex flex-col overflow-hidden max-w-lg mx-auto transition-shadow duration-200 ${
+        phoneShake.px > 0 ? 'phone-impact-shake' : ''
+      } ${
         hitPulse === 'score'
           ? 'ring-4 ring-inset ring-amber-300 shadow-[inset_0_0_40px_rgba(251,191,36,0.35)]'
           : hitPulse === 'danger'
@@ -805,7 +855,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
               <div className="text-xs font-black uppercase tracking-wider opacity-75 pt-2 flex items-center gap-1.5">
                 <Gamepad2 className="w-4 h-4 text-sky-400" />
-                <span>Quick-Launch Any of 21 Games</span>
+                <span>Quick-Launch Any of {GAMES.length} Games</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {GAMES.map((g) => (

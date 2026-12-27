@@ -56,25 +56,8 @@ function realisticInputForGame(gameId: GameId, state: Record<string, unknown>, p
       if (state.inZone) return { type: 'swing' };
       return null;
     }
-    case 'floorlava': {
-      const grid = (state.grid as string[]) || [];
-      const safeId = (state.safeColor as { id?: string } | undefined)?.id;
-      const flPlayers = (state.players as Array<{ playerId: string; x: number; y: number }>) || [];
-      const me = flPlayers.find((p) => p.playerId === playerId);
-      const safeIdx = safeId ? grid.indexOf(safeId) : -1;
-      if (me && safeIdx >= 0) {
-        const tx = 0.14 + ((safeIdx % 4) + 0.5) * 0.18;
-        const ty = 0.16 + (Math.floor(safeIdx / 4) + 0.5) * 0.18;
-        const dx = tx - me.x;
-        const dy = ty - me.y;
-        const len = Math.max(0.01, Math.hypot(dx, dy));
-        if (len > 0.03) return { type: 'move', x: dx / len, y: dy / len };
-      }
-      return step % 12 === 0 ? { type: 'action' } : { type: 'move', x: 0, y: 0 };
-    }
     case 'bumper':
     case 'coinrush':
-    case 'hotpotato':
     case 'snowball':
       if (step % 10 === 0) return { type: 'action' };
       return { type: 'move', x: Math.cos(step * 0.25), y: Math.sin(step * 0.25) };
@@ -143,10 +126,10 @@ function realisticInputForGame(gameId: GameId, state: Record<string, unknown>, p
   }
 }
 
-describe('All 21 PLAYCAST Games — Catalog & Full 2–8 Player Simulation', () => {
-  it('defines exactly 21 distinct 2–8 player games across all 4 categories', () => {
-    expect(GAMES.length).toBe(21);
-    expect(new Set(GAME_IDS).size).toBe(21);
+describe('All 19 PLAYCAST Games — Catalog & Full 2–8 Player Simulation', () => {
+  it('defines exactly 19 distinct 2–8 player games across all 4 categories', () => {
+    expect(GAMES.length).toBe(19);
+    expect(new Set(GAME_IDS).size).toBe(19);
     for (const g of GAMES) {
       expect(g.minPlayers).toBe(2);
       expect(g.maxPlayers).toBe(8);

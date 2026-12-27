@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GAME_MAP } from '@shared/games';
 import { GAME_INSTRUCTIONS } from '@shared/instructions';
 import type { GameSnapshot, PlayerInputPacket, PlayerProfile } from '@shared/types';
-import { Check, Crosshair, Flame, Hand, Music2, ShieldAlert, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
+import { Check, Crosshair, Flame, Hand, Music2, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
 import { GameEmblem } from '../../components/GameArtwork';
 import { getSocket } from '../../lib/socket';
 import { ControlModePill, HowToPlaySteps, type ControlMode } from '../HowToPlay';
@@ -103,6 +103,12 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const touchSteeringRef = useRef(false);
   const [rhythmFlash, setRhythmFlash] = useState<number | null>(null);
   const [memFlash, setMemFlash] = useState<number | null>(null);
+  const [triviaPicked, setTriviaPicked] = useState<number | null>(null);
+  const triviaQuestionNum = layout === 'trivia' ? Number(snapshot.state.questionNumber ?? 1) : 0;
+
+  useEffect(() => {
+    setTriviaPicked(null);
+  }, [snapshot.gameId, triviaQuestionNum]);
 
   useEffect(() => {
     setTouchChoiceState(prefersTouch ? true : null);
@@ -309,6 +315,26 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     return () => clearInterval(id);
   }, [layout, drawingBow, touchFallback]);
 
+
+  const renderMotionPromptBanner = () => {
+    if (!wantsMotion || motion.status !== 'prompt') return null;
+    return (
+      <button
+        type="button"
+        data-testid="activate-motion-top-banner"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          vibrate(18);
+          setTouchChoice(null);
+          void motion.requestPermission();
+        }}
+        className="tactile-btn btn-3d-sky w-full py-3 px-4 rounded-2xl font-display font-black text-sm flex items-center justify-center gap-2 animate-pulse shrink-0 touch-none"
+      >
+        <Smartphone className="w-4 h-4 shrink-0" />
+        <span>TAP TO TURN ON WII MOTION &amp; GYRO!</span>
+      </button>
+    );
+  };
 
   const renderMotionFooter = () => (
     <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-bold">
@@ -639,13 +665,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
+              onPointerDown={(e) => {
+                e.preventDefault();
                 const next = Math.max(-0.65, Number((bowlAim - 0.12).toFixed(2)));
                 setBowlAim(next);
                 sendInput({ type: 'aim', x: next, spin: bowlSpin });
                 vibrate(10);
               }}
-              className="tactile-btn px-2.5 py-1 rounded-lg bg-white/12 border border-white/20 text-xs font-black"
+              className="tactile-btn touch-none px-3 py-1.5 rounded-lg bg-white/12 border border-white/20 text-xs font-black"
               aria-label="Aim Left"
             >
               ◀
@@ -659,13 +686,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             </div>
             <button
               type="button"
-              onClick={() => {
+              onPointerDown={(e) => {
+                e.preventDefault();
                 const next = Math.min(0.65, Number((bowlAim + 0.12).toFixed(2)));
                 setBowlAim(next);
                 sendInput({ type: 'aim', x: next, spin: bowlSpin });
                 vibrate(10);
               }}
-              className="tactile-btn px-2.5 py-1 rounded-lg bg-white/12 border border-white/20 text-xs font-black"
+              className="tactile-btn touch-none px-3 py-1.5 rounded-lg bg-white/12 border border-white/20 text-xs font-black"
               aria-label="Aim Right"
             >
               ▶
@@ -695,14 +723,16 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                   { id: 'right', label: 'Right Hook', val: 0.75 },
                 ].map((s) => (
                   <button
+                    type="button"
                     key={s.id}
                     data-testid={`bowling-spin-${s.id}`}
-                    onClick={() => {
+                    onPointerDown={(e) => {
+                      e.preventDefault();
                       setBowlSpin(s.val);
                       sendInput({ type: 'aim', x: bowlAim, spin: s.val });
                       vibrate(12);
                     }}
-                    className={`py-1.5 rounded-xl text-xs font-extrabold border ${
+                    className={`touch-none py-1.5 rounded-xl text-xs font-extrabold border ${
                       bowlSpin === s.val ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/15'
                     }`}
                   >
@@ -715,17 +745,27 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         </div>
 
         {/* Center Wii Motion Bowling Hardware Grip (Authentic Wii B-Trigger Hold -> Swing -> Release!) */}
+        {renderMotionPromptBanner()}
         {!touchFallback ? (
           <div
             data-testid="bowling-motion-grip"
             onPointerDown={(e) => {
+              e.preventDefault();
+              if (motion.status === 'prompt') {
+                void motion.requestPermission();
+                return;
+              }
               if (isRolling || isDone) return;
-              e.currentTarget.setPointerCapture?.(e.pointerId);
               holdingGripRef.current = true;
               setHoldingGrip(true);
               sendInput({ type: 'hold', active: true });
               motion.beginHold();
               vibrate(18);
+              try {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              } catch {
+                // ignore on iOS WKWebView
+              }
             }}
             onPointerUp={() => {
               if (!holdingGripRef.current) return;
@@ -904,10 +944,16 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           )}
         </div>
 
+        {renderMotionPromptBanner()}
         {!touchFallback ? (
           <div
             data-testid="tennis-motion-racket"
-            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition-colors text-white ${
+            onPointerDown={() => {
+              if (motion.status === 'prompt') {
+                void motion.requestPermission();
+              }
+            }}
+            className={`touch-none flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-5 transition-colors text-white ${
               isSweet
                 ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600 border-yellow-200 animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
                 : isHot
@@ -964,13 +1010,15 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
                 { id: 'right', label: 'CROSS RIGHT', val: 0.9 },
               ].map((d) => (
                 <button
+                  type="button"
                   key={d.id}
                   data-testid={`tennis-dir-${d.id}`}
-                  onClick={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
                     setTennisDir(d.val);
                     vibrate(10);
                   }}
-                  className={`py-3 rounded-2xl text-xs font-black border ${
+                  className={`touch-none py-3 rounded-2xl text-xs font-black border ${
                     tennisDir === d.val ? 'btn-3d-emerald !transform-none !shadow' : 'bg-white/10 border-white/15'
                   }`}
                 >
@@ -1058,9 +1106,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         <div
           data-testid="archery-aim-pad"
           onPointerDown={(e) => {
+            e.preventDefault();
             archeryPointerRef.current = e.pointerId;
-            e.currentTarget.setPointerCapture(e.pointerId);
             updateCrosshair(e);
+            try {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+            } catch {
+              // ignore on iOS WKWebView
+            }
           }}
           onPointerMove={(e) => {
             if (archeryPointerRef.current === e.pointerId) updateCrosshair(e);
@@ -1175,16 +1228,26 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           )}
         </div>
 
+        {renderMotionPromptBanner()}
         {!touchFallback ? (
           <div
             data-testid="golf-motion-club"
             onPointerDown={(e) => {
+              e.preventDefault();
+              if (motion.status === 'prompt') {
+                void motion.requestPermission();
+                return;
+              }
               if (!shotTaken) {
-                e.currentTarget.setPointerCapture?.(e.pointerId);
                 holdingGripRef.current = true;
                 setHoldingGrip(true);
                 motion.beginHold();
                 vibrate(15);
+                try {
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                } catch {
+                  // ignore
+                }
               }
             }}
             onPointerUp={() => {
@@ -1260,40 +1323,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   }
 
   // ======================================================
-  // 5. JOYSTICK + SCULPTED ARCADE ACTION DOME (5 ARENA GAMES)
+  // 5. JOYSTICK + SCULPTED ARCADE ACTION DOME (ARENA GAMES)
   // ======================================================
   if (layout === 'joystick_action') {
-    const safeMeta =
-      snapshot.gameId === 'floorlava'
-        ? (snapshot.state.safeColor as { label: string; hex: string; icon: string } | undefined)
-        : undefined;
-    const potatoMe =
-      snapshot.gameId === 'hotpotato'
-        ? ((snapshot.state.runners as Array<Record<string, unknown>>) || []).find((r) => r.playerId === player.id)
-        : undefined;
-    const hasBomb = Boolean(potatoMe?.hasBomb);
-
     return (
-      <div
-        className={`controller-surface flex-1 flex flex-col justify-between p-4 gap-3 transition-colors ${
-          hasBomb ? 'bg-rose-950/70' : ''
-        }`}
-      >
-        {safeMeta && (
-          <div
-            className="py-2.5 px-4 rounded-2xl text-center font-display font-black text-lg text-white shadow-xl border-2 border-white/75"
-            style={{ backgroundColor: safeMeta.hex }}
-          >
-            SAFE TILE: {safeMeta.label}
-          </div>
-        )}
-        {hasBomb && (
-          <div className="py-2.5 px-4 rounded-2xl bg-rose-600 text-center font-display font-black text-lg animate-pulse border-2 border-yellow-300 flex items-center justify-center gap-2">
-            <ShieldAlert className="w-5 h-5" />
-            <span>YOU HAVE THE BOMB — TAG SOMEONE!</span>
-          </div>
-        )}
-
+      <div className="controller-surface touch-none flex-1 min-h-0 flex flex-col justify-between p-4 gap-3">
         <div className="flex-1 flex flex-col sm:flex-row items-center justify-around gap-6">
           <VirtualJoystick
             color={player.color}
@@ -1302,12 +1336,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             }}
           />
           <button
+            type="button"
             data-testid="primary-action-btn"
-            onPointerDown={() => {
+            onPointerDown={(e) => {
+              e.preventDefault();
               vibrate(25);
               sendInput({ type: 'action' });
             }}
-            className="tactile-btn btn-3d-primary w-44 h-44 rounded-full text-white font-display font-black text-2xl flex flex-col items-center justify-center gap-1.5"
+            className="tactile-btn touch-none btn-3d-primary w-44 h-44 rounded-full text-white font-display font-black text-2xl flex flex-col items-center justify-center gap-1.5"
           >
             <GameEmblem gameId={snapshot.gameId} size={56} />
             <span>{def.actionLabel || 'ACTION'}</span>
@@ -1421,7 +1457,8 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     const isReveal = snapshot.state.quizPhase === 'reveal';
     const players = (snapshot.state.players as Array<Record<string, unknown>>) || [];
     const me = players.find((p) => p.playerId === player.id);
-    const answered = Boolean(me?.answered);
+    const serverAnswered = Boolean(me?.answered);
+    const answered = serverAnswered || triviaPicked !== null;
     const styles = [
       { bg: 'from-rose-500 to-red-700', lip: '#881337' },
       { bg: 'from-sky-500 to-blue-700', lip: '#1E3A8A' },
@@ -1430,33 +1467,48 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     ];
     const letters = ['A', 'B', 'C', 'D'];
 
+    const pickAnswer = (idx: number) => {
+      if (answered || isReveal) return;
+      setTriviaPicked(idx);
+      vibrate(22);
+      sendInput({ type: 'answer', choice: idx });
+    };
+
     return (
-      <div className="controller-surface flex-1 flex flex-col p-4 gap-3">
-        <div className="p-4 rounded-2xl glass-dark text-center font-display font-bold text-base leading-snug">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col p-4 gap-3 select-none">
+        <div className="p-3.5 rounded-2xl glass-dark text-center font-display font-bold text-base leading-snug shrink-0">
           {question}
         </div>
-        <div className="flex-1 grid grid-cols-1 gap-3">
+        <div className="flex-1 min-h-0 grid grid-cols-1 gap-2.5">
           {choices.map((ch, idx) => {
             const isCorrect = isReveal && correctIndex === idx;
+            const isPicked = triviaPicked === idx;
             const st = styles[idx % styles.length];
             return (
               <button
+                type="button"
                 key={idx}
                 data-testid={`trivia-choice-${idx}`}
                 disabled={answered || isReveal}
-                onClick={() => {
-                  vibrate(20);
-                  sendInput({ type: 'answer', choice: idx });
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  pickAnswer(idx);
                 }}
+                onClick={() => pickAnswer(idx)}
                 style={{ boxShadow: `0 5px 0 ${st.lip}, inset 0 2px 1px rgba(255,255,255,0.35)` }}
-                className={`tactile-btn rounded-2xl px-4 py-3 text-left text-white font-bold flex items-center gap-3.5 bg-gradient-to-r border-2 ${st.bg} ${
-                  isCorrect ? 'border-yellow-300 ring-2 ring-yellow-300' : 'border-white/25'
-                } ${answered && !isCorrect ? 'opacity-50' : ''}`}
+                className={`tactile-btn touch-none rounded-2xl px-4 py-3 text-left text-white font-bold flex items-center gap-3.5 bg-gradient-to-r border-2 ${st.bg} ${
+                  isCorrect || isPicked ? 'border-yellow-300 ring-2 ring-yellow-300' : 'border-white/25'
+                } ${answered && !isCorrect && !isPicked ? 'opacity-45' : ''}`}
               >
                 <span className="w-10 h-10 rounded-xl bg-black/30 border border-white/25 font-display font-black text-lg flex items-center justify-center shrink-0">
                   {letters[idx]}
                 </span>
-                <span className="text-base leading-tight">{ch}</span>
+                <span className="text-base leading-tight flex-1">{ch}</span>
+                {isPicked && !isReveal && (
+                  <span className="px-2.5 py-1 rounded-full bg-yellow-300 text-slate-950 font-display font-black text-[11px] shrink-0">
+                    LOCKED ✓
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1688,13 +1740,15 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <div className="grid grid-cols-4 gap-1.5">
             {shapes.map((s) => (
               <button
+                type="button"
                 key={s.id}
                 data-testid={`cookie-shape-${s.id}`}
-                onClick={() => {
+                onPointerDown={(e) => {
+                  e.preventDefault();
                   vibrate(10);
                   sendInput({ type: 'select', slot: 'shape', value: s.id });
                 }}
-                className={`tactile-btn py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
+                className={`tactile-btn touch-none py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
                   me?.selShape === s.id ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/15'
                 }`}
               >
@@ -1710,13 +1764,15 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <div className="grid grid-cols-4 gap-1.5">
             {frostings.map((f) => (
               <button
+                type="button"
                 key={f.id}
                 data-testid={`cookie-frosting-${f.id}`}
-                onClick={() => {
+                onPointerDown={(e) => {
+                  e.preventDefault();
                   vibrate(10);
                   sendInput({ type: 'select', slot: 'frosting', value: f.id });
                 }}
-                className={`tactile-btn py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
+                className={`tactile-btn touch-none py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
                   me?.selFrosting === f.id ? 'ring-2 ring-white bg-white/25 border-white' : 'bg-white/10 border-white/15'
                 }`}
               >
@@ -1732,13 +1788,15 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           <div className="grid grid-cols-4 gap-1.5">
             {toppings.map((t) => (
               <button
+                type="button"
                 key={t.id}
                 data-testid={`cookie-topping-${t.id}`}
-                onClick={() => {
+                onPointerDown={(e) => {
+                  e.preventDefault();
                   vibrate(10);
                   sendInput({ type: 'select', slot: 'topping', value: t.id });
                 }}
-                className={`tactile-btn py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
+                className={`tactile-btn touch-none py-2 rounded-xl font-bold text-xs border flex flex-col items-center gap-1 ${
                   me?.selTopping === t.id ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/15'
                 }`}
               >
@@ -1750,12 +1808,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         </div>
 
         <button
+          type="button"
           data-testid="primary-action-btn"
-          onClick={() => {
+          onPointerDown={(e) => {
+            e.preventDefault();
             vibrate(25);
             sendInput({ type: 'bake' });
           }}
-          className={`tactile-btn py-4 rounded-2xl font-display font-black text-2xl flex items-center justify-center gap-2 ${
+          className={`tactile-btn touch-none py-4 rounded-2xl font-display font-black text-2xl flex items-center justify-center gap-2 ${
             readyToBake ? 'btn-3d-emerald' : 'btn-3d-gold'
           }`}
         >
@@ -1867,10 +1927,16 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           </div>
         </div>
 
+        {renderMotionPromptBanner()}
         {!touchFallback ? (
           <div
             data-testid="motion-hero-surface"
-            className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
+            onPointerDown={() => {
+              if (motion.status === 'prompt') {
+                void motion.requestPermission();
+              }
+            }}
+            className={`touch-none flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
               isSweet
                 ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-rose-500 text-slate-950 border-white animate-pulse shadow-[0_0_42px_rgba(250,204,21,0.6)]'
                 : isPitchHot
@@ -1971,9 +2037,23 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
           </div>
         )}
 
+        {renderMotionPromptBanner()}
         <div
           data-testid="motion-hero-surface"
-          className={`flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
+          onPointerDown={() => {
+            if (motion.status === 'prompt') {
+              void motion.requestPermission();
+              return;
+            }
+            // In Quick Draw, tapping the glowing DRAW! card during the DRAW window acts as an instant
+            // backup if a whip was borderline, while never causing accidental false starts during WAIT!
+            if (layout === 'reflex' && isDrawNow) {
+              vibrate(32);
+              sendInput({ type: 'draw' });
+              showSwingFlash('QUICK DRAW!');
+            }
+          }}
+          className={`touch-none flex-1 rounded-[2rem] border-2 flex flex-col items-center justify-center text-center p-6 transition ${
             isHotNow
               ? 'bg-gradient-to-br from-yellow-300 via-amber-400 to-rose-500 text-slate-950 border-white animate-pulse shadow-[0_0_40px_rgba(250,204,21,0.55)]'
               : 'wii-chassis text-white border-white/22'

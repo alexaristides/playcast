@@ -105,22 +105,6 @@ export const GAME_INSTRUCTIONS: Record<GameId, GameInstructions> = {
       'Stay off the blue ice: it freezes you for a moment.',
     ],
   },
-  hotpotato: {
-    goal: 'Do not be holding the ticking present when it goes off.',
-    touch: [
-      'Drag the joystick to run.',
-      'Got the present? Chase someone and tap TAG LUNGE to pass it on.',
-      'No present? Keep away from whoever has it.',
-    ],
-  },
-  floorlava: {
-    goal: 'Be standing on the safe colour every time the timer runs out.',
-    touch: [
-      'Watch the TV for the safe colour. It is shown on your phone too.',
-      'Drag the joystick to run onto a tile of that colour.',
-      'Tap SHOVE to push rivals off. Every wave is faster.',
-    ],
-  },
   tugofwar: {
     goal: 'Pull the rope over to your team’s side. 3 heats.',
     hold: 'Hold the phone in both hands like the end of a rope.',

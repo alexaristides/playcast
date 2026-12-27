@@ -3,6 +3,7 @@ import { GAME_MAP } from '../../shared/games.js';
 import type {
   GameDefinition,
   GameId,
+  GameImpactEvent,
   GameResultEntry,
   GameResultsPayload,
   GameSnapshot,
@@ -62,6 +63,8 @@ export abstract class BaseGame {
   protected hudMessage = '';
   protected soundCue: GameSoundCue | null = null;
   private soundSeq = 0;
+  protected impactEvent: GameImpactEvent | null = null;
+  private impactSeq = 0;
   private botTimers: Record<string, number> = {};
 
   constructor(id: GameId, players: PlayerProfile[], options?: { introDuration?: number; durationOverride?: number }) {
@@ -217,6 +220,21 @@ export abstract class BaseGame {
     this.soundCue = { id: this.soundSeq, sfx, pitch };
   }
 
+  protected emitImpact(ev: Omit<GameImpactEvent, 'id'>): void {
+    this.impactSeq += 1;
+    this.impactEvent = {
+      id: this.impactSeq,
+      playerId: ev.playerId,
+      power: Number(clamp(ev.power, 0.1, 1.0).toFixed(2)),
+      x: Number(clamp(ev.x, 0.05, 0.95).toFixed(3)),
+      y: Number(clamp(ev.y, 0.05, 0.95).toFixed(3)),
+      kind: ev.kind,
+      freezeMs: Math.round(clamp(ev.freezeMs, 0, 160)),
+      shakePx: Math.round(clamp(ev.shakePx, 2, 42)),
+      label: ev.label,
+    };
+  }
+
   public getSnapshot(): GameSnapshot {
     return {
       gameId: this.id,
@@ -232,6 +250,7 @@ export abstract class BaseGame {
       playerStatus: { ...this.playerStatus },
       state: this.serializeState(),
       soundCue: this.soundCue,
+      impact: this.impactEvent,
     };
   }
 

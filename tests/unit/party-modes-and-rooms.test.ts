@@ -6,6 +6,7 @@ import type { PlayerProfile } from '../../shared/types.js';
 import { BoardMode } from '../../server/engine/BoardMode.js';
 import { CupMode } from '../../server/engine/CupMode.js';
 import { createGame } from '../../server/engine/GameRegistry.js';
+import { handleClientEvent } from '../../server/engine/ProtocolHandler.js';
 import { RoomManager } from '../../server/engine/RoomManager.js';
 
 function makePlayers(count: number): PlayerProfile[] {
@@ -124,7 +125,7 @@ describe('Party Modes & RoomManager Edge Cases', () => {
       expect(res.finished).toBe(false);
     }
     expect(shuffle.playedGames.length).toBe(22);
-    expect(new Set(shuffle.playedGames.slice(0, 20)).size).toBe(20);
+    expect(new Set(shuffle.playedGames.slice(0, GAME_IDS.length)).size).toBe(GAME_IDS.length);
   });
 
   it('enforces 2–8 players, rejects 9th player, handles VIP transfer, reconnect tokens & XSS name sanitization', () => {
@@ -219,6 +220,21 @@ describe('Party Modes & RoomManager Edge Cases', () => {
     expect(room.players[0].sessionScore).toBe(0);
     expect(room.players[0].wins).toBe(0);
 
+    rm.shutdown();
+  });
+
+  it('tells an unregistered phone socket to auto-rejoin instead of silently dropping game:input', () => {
+    const rm = new RoomManager('https://fun.geniustechnologies.uk', {
+      onRoomState: () => {},
+      onGameState: () => {},
+      onLobbyReaction: () => {},
+    });
+    const sent: string[] = [];
+    handleClientEvent(rm, 'orphan_socket_1', 'game:input', { type: 'answer', choice: 2 }, {
+      sendToClient: (ev) => sent.push(ev),
+      ack: () => {},
+    });
+    expect(sent).toContain('session:rejoin_needed');
     rm.shutdown();
   });
 });

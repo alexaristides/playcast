@@ -7,11 +7,9 @@ import { ChimneyGame } from './games/ChimneyGame.js';
 import { CoinRushGame } from './games/CoinRushGame.js';
 import { CookieGame } from './games/CookieGame.js';
 import { FishingGame } from './games/FishingGame.js';
-import { FloorLavaGame } from './games/FloorLavaGame.js';
 import { GiftStackGame } from './games/GiftStackGame.js';
 import { GolfGame } from './games/GolfGame.js';
 import { HomeRunGame } from './games/HomeRunGame.js';
-import { HotPotatoGame } from './games/HotPotatoGame.js';
 import { KartGame } from './games/KartGame.js';
 import { MemoryGame } from './games/MemoryGame.js';
 import { ReflexGame } from './games/ReflexGame.js';
@@ -36,8 +34,6 @@ const REGISTRY: Record<GameId, GameCtor> = {
   homerun: HomeRunGame,
   bumper: BumperGame,
   coinrush: CoinRushGame,
-  hotpotato: HotPotatoGame,
-  floorlava: FloorLavaGame,
   tugofwar: TugOfWarGame,
   fishing: FishingGame,
   rhythm: RhythmGame,

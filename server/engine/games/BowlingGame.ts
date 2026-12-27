@@ -44,6 +44,8 @@ interface LaneState {
   framePinsDown: number;
   /** Overhead Wii Sports scoreboard boxes per frame. */
   frameHistory: FrameBox[];
+  /** Prevents double-emitting pin explosion shockwave on consecutive ticks of the same roll. */
+  impactEmittedThisBall: boolean;
   /** A throw that arrived during the Ball 1 -> Ball 2 pin-sweep pause; released as soon as ready. */
   pendingThrow: { power: number; angle: number; spin: number } | null;
 }
@@ -108,6 +110,7 @@ export class BowlingGame extends BaseGame {
         done: excludedCoach,
         framePinsDown: 0,
         frameHistory: Array.from({ length: this.maxFrames }, () => ({ b1: '', b2: '', total: null })),
+        impactEmittedThisBall: false,
         pendingThrow: null,
       };
     }
@@ -209,6 +212,7 @@ export class BowlingGame extends BaseGame {
   private launchBall(lane: LaneState, power: number, angle: number, spin: number): void {
     lane.pendingThrow = null;
     lane.holding = false;
+    lane.impactEmittedThisBall = false;
     lane.spin = spin;
     lane.ball = {
       active: true,
@@ -351,6 +355,53 @@ export class BowlingGame extends BaseGame {
                   target.vy = 0.65 + randRange(0.1, 0.4);
                 }
               }
+            }
+          }
+
+          if (!lane.impactEmittedThisBall) {
+            lane.impactEmittedThisBall = true;
+            const standingNow = lane.pins.filter((p) => p.standing).length;
+            const totalDown = clamp(RACK_SIZE - standingNow, 0, RACK_SIZE);
+            const knockedThisRoll = Math.max(1, totalDown - lane.framePinsDown);
+            const speedNorm = clamp((b.vy - 0.72) / 0.62, 0.15, 1.0);
+            const sx = clamp(0.5 + b.x * 0.15, 0.34, 0.66);
+            const sy = 0.31;
+
+            if (lane.ballInFrame === 1 && totalDown === RACK_SIZE) {
+              this.emitImpact({
+                playerId: lane.playerId,
+                power: clamp(0.88 + speedNorm * 0.12, 0.88, 1.0),
+                x: sx,
+                y: sy,
+                kind: 'bowl_strike',
+                freezeMs: Math.round(65 + speedNorm * 30),
+                shakePx: Math.round(24 + speedNorm * 10),
+                label: 'STRIKE!!',
+              });
+            } else if (lane.ballInFrame === 2 && totalDown === RACK_SIZE) {
+              this.emitImpact({
+                playerId: lane.playerId,
+                power: clamp(0.68 + speedNorm * 0.2, 0.68, 0.88),
+                x: sx,
+                y: sy,
+                kind: 'bowl_strike',
+                freezeMs: Math.round(46 + speedNorm * 20),
+                shakePx: Math.round(16 + speedNorm * 8),
+                label: 'SPARE!',
+              });
+            } else {
+              const pinRatio = clamp(knockedThisRoll / RACK_SIZE, 0.1, 0.9);
+              const impPower = clamp(0.22 + pinRatio * 0.54 + speedNorm * 0.24, 0.22, 0.85);
+              this.emitImpact({
+                playerId: lane.playerId,
+                power: impPower,
+                x: sx,
+                y: sy,
+                kind: 'bowl_pins',
+                freezeMs: Math.round(16 + impPower * 36),
+                shakePx: Math.round(5 + impPower * 17),
+                label: knockedThisRoll >= 7 ? `${knockedThisRoll} PINS!` : undefined,
+              });
             }
           }
         }

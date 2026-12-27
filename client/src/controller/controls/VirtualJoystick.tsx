@@ -178,15 +178,51 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ color, onMove 
     senderRef.current?.push(Number((dx / maxR).toFixed(3)), Number((dy / maxR).toFixed(3)), force);
   };
 
+  // Track active pointer globally on window so dragging outside the circle on iOS Chrome/Safari NEVER drops!
+  const updateRef = useRef(updateFromClient);
+  updateRef.current = updateFromClient;
+  const releaseRef = useRef(releaseStick);
+  releaseRef.current = releaseStick;
+
+  useEffect(() => {
+    if (!active) return;
+    const onWinMove = (e: PointerEvent) => {
+      if (pointerIdRef.current !== e.pointerId) return;
+      updateRef.current(e.clientX, e.clientY);
+    };
+    const onWinUp = (e: PointerEvent) => {
+      if (pointerIdRef.current !== e.pointerId) return;
+      releaseRef.current();
+    };
+    const onBlur = () => releaseRef.current();
+
+    window.addEventListener('pointermove', onWinMove, { passive: true });
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [active]);
+
   return (
     <div
       ref={baseRef}
       data-testid="virtual-joystick"
       onPointerDown={(e) => {
+        e.preventDefault();
         pointerIdRef.current = e.pointerId;
         setActive(true);
-        e.currentTarget.setPointerCapture(e.pointerId);
+        // Send movement BEFORE optional pointer capture (setPointerCapture can throw on iOS WKWebView!).
         updateFromClient(e.clientX, e.clientY, true);
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Window listeners handle tracking smoothly even without pointer capture
+        }
       }}
       onPointerMove={(e) => {
         if (pointerIdRef.current !== e.pointerId) return;
@@ -200,13 +236,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ color, onMove 
         if (pointerIdRef.current !== e.pointerId) return;
         releaseStick();
       }}
-      onLostPointerCapture={(e) => {
-        // The OS / browser took the touch away without a pointerup (notification shade, gesture
-        // navigation, alert): treat it as a release so the avatar never keeps walking.
-        if (pointerIdRef.current !== e.pointerId) return;
-        releaseStick();
-      }}
-      className="controller-surface relative w-48 h-48 rounded-full flex items-center justify-center"
+      className="controller-surface touch-none select-none relative w-48 h-48 rounded-full flex items-center justify-center"
       style={{
         background: 'radial-gradient(circle at 50% 42%, #1E293B 0%, #0F172A 62%, #020617 100%)',
         boxShadow: active

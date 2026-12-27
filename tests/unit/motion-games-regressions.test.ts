@@ -813,6 +813,37 @@ describe('home run', () => {
     const monsterDist = g.batters.p0.lastDistFt as number;
     expect(monsterDist).toBeGreaterThan(softDist + 30);
   });
+
+  it('scales impact shakePx, freezeMs & outcomes from BOTH swing speed and timing (check-swing < line drive < HR < moonshot)', () => {
+    seedRandom(31);
+    const g = start('homerun', 2);
+
+    // 1. Slow check-swing right at sweet spot -> gentle shake & hit (NOT a moonshot!)
+    waitForPitchAt(g, 0.15);
+    g.handleInput('p0', { type: 'swing', power: 0.4 });
+    const checkImp = g.getSnapshot().impact!;
+    expect(checkImp).not.toBeNull();
+    expect(checkImp.kind).toBe('bat_hit');
+    expect(g.batters.p0.homeRuns).toBe(0);
+
+    // 2. Full-speed whip right at sweet spot -> massive Moonshot hit-stop & camera vibration!
+    stepUntil(g, dt, () => !g.pitchActive, 5);
+    waitForPitchAt(g, 0.15);
+    g.handleInput('p0', { type: 'swing', power: 1.0 });
+    const moonImp = g.getSnapshot().impact!;
+    expect(moonImp.kind).toBe('moonshot');
+    expect(moonImp.shakePx).toBeGreaterThan(checkImp.shakePx * 2);
+    expect(moonImp.freezeMs).toBeGreaterThan(checkImp.freezeMs * 2);
+    expect(moonImp.power).toBeGreaterThanOrEqual(0.95);
+
+    // 3. Grazing edge timing -> foul ball with light tremor (never steals EARLY SWING at err >= 0.30)
+    stepUntil(g, dt, () => !g.pitchActive, 5);
+    waitForPitchAt(g, 0.39);
+    g.handleInput('p0', { type: 'swing', power: 0.85 });
+    const foulImp = g.getSnapshot().impact!;
+    expect(foulImp.kind).toBe('foul');
+    expect(foulImp.shakePx).toBeLessThan(moonImp.shakePx * 0.5);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1058,5 +1089,9 @@ describe('tennis', () => {
     expect(served.servePhase).toBe('rally');
     expect(served.shotType).toBe('power_serve');
     expect(served.speedMph).toBeGreaterThanOrEqual(110);
+    const serveImpact = g.getSnapshot().impact!;
+    expect(serveImpact.kind).toBe('tennis_smash');
+    expect(serveImpact.shakePx).toBeGreaterThanOrEqual(20);
+    expect(serveImpact.freezeMs).toBeGreaterThanOrEqual(70);
   });
 });

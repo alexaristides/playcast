@@ -28,22 +28,33 @@ export function renderBowling(
   const celebrating = Boolean(state.celebrating);
   const cheerText = String(state.cheerText || '');
 
-  // Boutique Wii Sports Bowling Hall backdrop
+  // Iconic Wii Sports Sunlit Resort Bowling Hall backdrop (bright sky-lit lounge + warm hardwood!)
   const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#070E20');
-  bg.addColorStop(0.28, '#172554');
-  bg.addColorStop(0.75, '#0F172A');
-  bg.addColorStop(1, '#050914');
+  bg.addColorStop(0, '#0EA5E9');
+  bg.addColorStop(0.18, '#7DD3FC');
+  bg.addColorStop(0.24, '#1E3A8A');
+  bg.addColorStop(0.55, '#1E293B');
+  bg.addColorStop(1, '#0F172A');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Overhead resort skylight & recessed ceiling strips
-  const skyBar = ctx.createLinearGradient(0, 0, w, 0);
-  skyBar.addColorStop(0, 'rgba(56,189,248,0.12)');
-  skyBar.addColorStop(0.5, 'rgba(250,204,21,0.25)');
-  skyBar.addColorStop(1, 'rgba(244,63,94,0.12)');
-  ctx.fillStyle = skyBar;
+  // Sunlit panoramic resort skylight windows & architectural ceiling beams
+  const windowBand = ctx.createLinearGradient(0, 0, 0, h * 0.23);
+  windowBand.addColorStop(0, 'rgba(224, 242, 254, 0.92)');
+  windowBand.addColorStop(1, 'rgba(56, 189, 248, 0.45)');
+  ctx.fillStyle = windowBand;
   ctx.fillRect(0, 0, w, h * 0.22);
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 3;
+  for (let i = 1; i < 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo((w * i) / 6, 0);
+    ctx.lineTo((w * i) / 6, h * 0.22);
+    ctx.stroke();
+  }
+  // Crisp resort hall divider trim
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, h * 0.215, w, 8);
 
   if (!activeLane) return;
 
@@ -499,23 +510,46 @@ export function renderTennis(
   time: number,
   meta: PlayerMetaMap
 ): void {
-  // Wii Sports Resort / Grand Slam blue stadium apron
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#0C4A6E');
-  bg.addColorStop(0.22, '#0284C7');
+  // Bright Sunny Wii Sports Grand Slam Tennis Stadium!
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.2);
+  sky.addColorStop(0, '#0284C7');
+  sky.addColorStop(0.65, '#38BDF8');
+  sky.addColorStop(1, '#BAE6FD');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h * 0.16);
+
+  // Fluffy daylight clouds above the tennis stadium
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  for (let i = 0; i < 4; i++) {
+    const cx0 = ((i * 360 + time * 8) % (w + 200)) - 100;
+    const cy0 = 24 + (i % 2) * 14;
+    ctx.beginPath();
+    ctx.arc(cx0, cy0, 18, 0, Math.PI * 2);
+    ctx.arc(cx0 + 18, cy0 - 5, 22, 0, Math.PI * 2);
+    ctx.arc(cx0 + 38, cy0 + 2, 16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sunlit bright-blue court stadium apron
+  const bg = ctx.createLinearGradient(0, h * 0.11, 0, h);
+  bg.addColorStop(0, '#0284C7');
+  bg.addColorStop(0.4, '#0EA5E9');
   bg.addColorStop(1, '#0369A1');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillRect(0, h * 0.11, w, h * 0.89);
 
-  // Tiered stadium grandstand & animated crowd
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
-  ctx.fillRect(0, 0, w, h * 0.095);
+  // Sunlit Wii Sports tiered stadium bleachers & vibrant cheering crowd!
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(0, h * 0.055, w, h * 0.068);
+  ctx.fillStyle = '#1D4ED8';
+  ctx.fillRect(0, h * 0.115, w, 7);
   const cheerText = String(state.cheerText || '');
-  for (let i = 0; i < 44; i++) {
-    const bounce = cheerText ? Math.abs(Math.sin(time * 12 + i)) * 4 : 0;
-    ctx.fillStyle = i % 6 === 0 ? 'rgba(250, 204, 21, 0.22)' : 'rgba(255, 255, 255, 0.11)';
+  const fanPalette = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#EC4899', '#FFFFFF'];
+  for (let i = 0; i < 56; i++) {
+    const bounce = cheerText ? Math.abs(Math.sin(time * 13 + i)) * 5 : Math.sin(time * 2.5 + i) * 1;
+    ctx.fillStyle = fanPalette[i % fanPalette.length];
     ctx.beginPath();
-    ctx.arc(16 + i * (w / 44), h * 0.055 + (i % 2) * 6 - bounce, 5.5, 0, Math.PI * 2);
+    ctx.arc(14 + i * (w / 56), h * 0.08 + (i % 2) * 9 - bounce, 5, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -713,14 +747,15 @@ export function renderTennis(
       handY = py - 14 * bodyScale;
     }
 
-    if (swing > 0 && !racketPose.live) {
+    if (swing > 0 || (racketPose.live && racketPose.speed > 150)) {
       ctx.save();
       ctx.translate(handX, handY);
-      ctx.strokeStyle = ball?.isSmash ? 'rgba(250, 204, 21, 0.92)' : 'rgba(255, 255, 255, 0.8)';
-      ctx.lineWidth = 7 * bodyScale;
+      ctx.strokeStyle = ball?.isSmash ? 'rgba(250, 204, 21, 0.92)' : 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = (ball?.isSmash ? 9 : 7) * bodyScale;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      if (isBackhand) ctx.arc(8, 0, 38 * bodyScale, Math.PI * 0.75, Math.PI * 1.85);
-      else ctx.arc(-8, 0, 38 * bodyScale, -Math.PI * 0.85, Math.PI * 0.25);
+      if (isBackhand || (racketPose.live && armSide < 0)) ctx.arc(8, 0, 42 * bodyScale, Math.PI * 0.72, Math.PI * 1.88);
+      else ctx.arc(-8, 0, 42 * bodyScale, -Math.PI * 0.88, Math.PI * 0.28);
       ctx.stroke();
       ctx.restore();
     }
@@ -1357,33 +1392,57 @@ export function renderHomeRun(
   const cheerText = String(state.cheerText || '');
   const pitcher = (state.pitcher as { name?: string; avatarId?: string; color?: string } | undefined) ?? {};
 
-  // Dramatic Twilight-to-Golden-Hour Wii Sports Ballpark Sky
-  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.44);
-  sky.addColorStop(0, '#070E24');
-  sky.addColorStop(0.55, '#1E1B4B');
-  sky.addColorStop(0.88, '#3B2F7F');
-  sky.addColorStop(1, '#581C87');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h * 0.44);
+  const cx = w * 0.5;
+  const horizonY = h * 0.43; // Authentic Wii Sports eye-level horizon right at the outfield fence base!
+  const plateX = cx;
+  const plateY = h * 0.875;
+  const moundX = cx;
+  const moundY = h * 0.575;
 
-  // Fireworks bursting behind center-field scoreboard on Home Runs!
+  // 1. BRIGHT SUNNY WII SPORTS DAYLIGHT BLUE SKY + FLUFFY CUMULUS CLOUDS!
+  const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+  sky.addColorStop(0, '#1D6FE8');
+  sky.addColorStop(0.55, '#48A9FA');
+  sky.addColorStop(1, '#C4EBFF');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, horizonY + 12);
+
+  // Soft sunlit puffy white clouds drifting across the sky
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  for (let i = 0; i < 6; i++) {
+    const cloudX = ((i * (w / 4.8) + time * (6 + (i % 3) * 2)) % (w + 260)) - 130;
+    const cloudY = h * (0.065 + (i % 3) * 0.042);
+    const cs = 0.85 + (i % 3) * 0.25;
+    ctx.beginPath();
+    ctx.arc(cloudX, cloudY, 24 * cs, 0, Math.PI * 2);
+    ctx.arc(cloudX + 24 * cs, cloudY - 9 * cs, 30 * cs, 0, Math.PI * 2);
+    ctx.arc(cloudX + 54 * cs, cloudY - 3 * cs, 26 * cs, 0, Math.PI * 2);
+    ctx.arc(cloudX + 74 * cs, cloudY + 5 * cs, 18 * cs, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Daytime Stadium Streamers & Fireworks bursting above the upper deck on Home Runs!
   if (fireworks) {
     const bursts = [
-      { bx: w * 0.24, by: h * 0.16, col: '#FACC15' },
-      { bx: w * 0.76, by: h * 0.15, col: '#38BDF8' },
-      { bx: w * 0.5, by: h * 0.11, col: '#FB7185' },
+      { bx: w * 0.2, by: h * 0.13, col: '#FACC15' },
+      { bx: w * 0.8, by: h * 0.13, col: '#EF4444' },
+      { bx: w * 0.34, by: h * 0.09, col: '#FFFFFF' },
+      { bx: w * 0.66, by: h * 0.09, col: '#34D399' },
     ];
     for (const [bi, f] of bursts.entries()) {
-      const phase = (time * 2.4 + bi * 0.35) % 1;
-      const rad = 18 + phase * 68;
+      const phase = (time * 2.5 + bi * 0.28) % 1;
+      const rad = 16 + phase * 76;
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - phase);
       ctx.strokeStyle = f.col;
-      ctx.lineWidth = 3;
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
         ctx.beginPath();
-        ctx.moveTo(f.bx + Math.cos(a) * rad * 0.45, f.by + Math.sin(a) * rad * 0.45);
+        ctx.moveTo(f.bx + Math.cos(a) * rad * 0.42, f.by + Math.sin(a) * rad * 0.42);
         ctx.lineTo(f.bx + Math.cos(a) * rad, f.by + Math.sin(a) * rad);
         ctx.stroke();
       }
@@ -1391,74 +1450,112 @@ export function renderHomeRun(
     }
   }
 
-  // Stadium grandstand tier & cheering animated crowd!
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, h * 0.25, w, h * 0.17);
-  for (let i = 0; i < 72; i++) {
-    const hop = fireworks || cheerText ? Math.abs(Math.sin(time * 14 + i)) * 6 : 0;
-    ctx.fillStyle = i % 5 === 0 ? 'rgba(250,204,21,0.42)' : i % 3 === 0 ? 'rgba(56,189,248,0.28)' : 'rgba(148,163,184,0.24)';
-    ctx.beginPath();
-    ctx.arc((i * w) / 72 + 8, h * 0.295 + (i % 3) * 14 - hop, 4.2, 0, Math.PI * 2);
-    ctx.fill();
+  // 2. ICONIC CURVED BLUE-AND-WHITE WII SPORTS BALLPARK BOWL & STADIUM ROOF!
+  const wallYAt = (nx: number) => horizonY - 22 + Math.pow((nx - 0.5) * 2, 2) * 34;
+
+  // Upper Stadium Cantilever White Canopy Roof & Blue Facade
+  ctx.save();
+  ctx.fillStyle = '#E0F2FE';
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.19);
+  ctx.quadraticCurveTo(cx, h * 0.145, w, h * 0.19);
+  ctx.lineTo(w, h * 0.24);
+  ctx.quadraticCurveTo(cx, h * 0.19, 0, h * 0.24);
+  ctx.closePath();
+  ctx.fill();
+
+  // Blue stadium deck structure & support ribs
+  const bowlG = ctx.createLinearGradient(0, h * 0.21, 0, horizonY);
+  bowlG.addColorStop(0, '#1D4ED8');
+  bowlG.addColorStop(0.45, '#1E3A8A');
+  bowlG.addColorStop(1, '#0F172A');
+  ctx.fillStyle = bowlG;
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.23);
+  ctx.quadraticCurveTo(cx, h * 0.185, w, h * 0.23);
+  ctx.lineTo(w, horizonY + 18);
+  ctx.lineTo(0, horizonY + 18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Packed colorful Wii Sports Mii Crowd in tiered grandstand seats!
+  const crowdPalette = ['#F8FAFC', '#FACC15', '#EF4444', '#38BDF8', '#34D399', '#FB923C', '#E879F9'];
+  for (let row = 0; row < 4; row++) {
+    const count = 64;
+    for (let i = 0; i < count; i++) {
+      const nx = (i + 0.5) / count;
+      const baseRowY = wallYAt(nx) - 18 - row * 17;
+      if (nx > 0.34 && nx < 0.66 && row >= 1) continue; // clear space for center-field batter's eye & scoreboard
+      const hop = fireworks || cheerText ? Math.abs(Math.sin(time * 15 + i * 0.7 + row)) * 6 : Math.sin(time * 2.2 + i) * 0.8;
+      ctx.fillStyle = crowdPalette[(i * 7 + row * 3) % crowdPalette.length];
+      ctx.beginPath();
+      ctx.arc(nx * w, baseRowY - hop, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // Towering floodlight towers + volumetric beams
-  for (const lx of [w * 0.13, w * 0.87]) {
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(lx - 6, 48, 12, h * 0.24);
-    drawRoundedRect(ctx, lx - 38, 22, 76, 30, 7);
-    ctx.fillStyle = '#FEF9C3';
+  // Stadium Roof Light Banks (daylight white architectural towers)
+  for (const lx of [w * 0.12, w * 0.88]) {
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(lx - 4, h * 0.08, 8, h * 0.15);
+    drawRoundedRect(ctx, lx - 30, h * 0.055, 60, 22, 6);
+    ctx.fillStyle = '#F8FAFC';
     ctx.fill();
-    const glow = ctx.createRadialGradient(lx, 38, 12, lx, 38, 195);
-    glow.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
-    glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(lx, 38, 195, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
-  // GIANT CENTER-FIELD JUMBOTRON SCOREBOARD!
-  const jw = Math.min(w * 0.56, 560);
-  const jh = 104;
-  const jx = w / 2 - jw / 2;
+  // Tall Iconic Yellow Left & Right Foul Poles!
+  for (const px of [w * 0.045, w * 0.955]) {
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 2;
+    ctx.fillRect(px - 3.5, h * 0.14, 7, horizonY - h * 0.12);
+    ctx.strokeRect(px - 3.5, h * 0.14, 7, horizonY - h * 0.12);
+  }
+  ctx.restore();
+
+  // 3. CENTER-FIELD GREEN BATTER'S EYE & WII SPORTS BROADCAST SCOREBOARD!
+  const jw = Math.min(w * 0.48, 520);
+  const jh = 98;
+  const jx = cx - jw / 2;
   const jy = 14;
   ctx.save();
+  // Support pillars connecting scoreboard to center-field wall
+  ctx.fillStyle = '#065F46';
+  ctx.fillRect(cx - jw * 0.42, jy + jh - 8, jw * 0.84, horizonY - (jy + jh) + 12);
+
   drawRoundedRect(ctx, jx, jy, jw, jh, 16);
   const jg = ctx.createLinearGradient(jx, jy, jx, jy + jh);
   jg.addColorStop(0, '#0F172A');
-  jg.addColorStop(1, '#020617');
+  jg.addColorStop(1, '#1E293B');
   ctx.fillStyle = jg;
   ctx.fill();
-  ctx.strokeStyle = isGolden ? '#FACC15' : activeBatter ? String(activeBatter.color) : '#38BDF8';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = isGolden ? '#FACC15' : '#FFFFFF';
+  ctx.lineWidth = 3.5;
   ctx.stroke();
 
   if (activeBatter) {
-    const bColor = String(activeBatter.color || '#F59E0B');
     const bName = String(activeBatter.name || 'Batter');
     const pitchResults = (activeBatter.pitchResults as string[]) || [];
-    ctx.fillStyle = '#FDE047';
-    ctx.font = '800 12px "Fredoka", sans-serif';
+    ctx.fillStyle = '#38BDF8';
+    ctx.font = '800 11px "Fredoka", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(
-      `NOW BATTING (${state.batterIndex}/${state.totalBatters})`,
-      jx + 18,
-      jy + 24
-    );
+    ctx.fillText(`AT BAT (${state.batterIndex}/${state.totalBatters})`, jx + 16, jy + 22);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 22px "Fredoka", sans-serif';
-    ctx.fillText(bName.slice(0, 14), jx + 18, jy + 50);
+    ctx.font = '900 21px "Fredoka", sans-serif';
+    ctx.fillText(bName.slice(0, 14), jx + 16, jy + 48);
 
-    // Pitch-by-pitch result LED dots!
+    // Pitch-by-pitch result LED dots
     pitchResults.forEach((r, idx) => {
-      const dx = jx + 24 + idx * 22;
-      const dy = jy + 76;
+      const dx = jx + 22 + idx * 20;
+      const dy = jy + 74;
       const isCur = idx + 1 === Number(state.pitchNumber);
       ctx.beginPath();
-      ctx.arc(dx, dy, isCur ? 7.5 : 6, 0, Math.PI * 2);
+      ctx.arc(dx, dy, isCur ? 7 : 5.5, 0, Math.PI * 2);
       ctx.fillStyle =
-        r === 'hr' ? '#FACC15' : r === 'hit' ? '#34D399' : r === 'miss' ? '#F43F5E' : isCur ? '#38BDF8' : 'rgba(255,255,255,0.2)';
+        r === 'hr' ? '#FACC15' : r === 'hit' ? '#34D399' : r === 'miss' ? '#F43F5E' : isCur ? '#38BDF8' : 'rgba(255,255,255,0.22)';
       ctx.fill();
       if (isCur) {
         ctx.strokeStyle = '#FFFFFF';
@@ -1467,137 +1564,221 @@ export function renderHomeRun(
       }
     });
 
-    // Right side of Jumbotron: Incoming Pitch Radar & HR Counter!
+    // Right side: Pitch Type + Radar Gun MPH + HR Counter
     ctx.textAlign = 'right';
-    ctx.fillStyle = isGolden ? '#FACC15' : '#38BDF8';
-    ctx.font = '800 13px "Fredoka", sans-serif';
-    ctx.fillText(
-      `PITCH ${state.pitchNumber}/${state.totalPitches} · ${String(state.pitchName || '')}`,
-      jx + jw - 18,
-      jy + 26
-    );
+    ctx.fillStyle = isGolden ? '#FACC15' : '#7DD3FC';
+    ctx.font = '800 12px "Fredoka", sans-serif';
+    ctx.fillText(`PITCH ${state.pitchNumber}/${state.totalPitches} · ${String(state.pitchName || '')}`, jx + jw - 16, jy + 23);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '900 24px "Titan One", "Fredoka", sans-serif';
-    ctx.fillText(`${state.pitchMph ?? 90} MPH`, jx + jw - 18, jy + 56);
-    ctx.fillStyle = bColor === '#0F172A' ? '#FDE047' : '#FDE047';
+    ctx.fillText(`${state.pitchMph ?? 90} MPH`, jx + jw - 16, jy + 53);
+    ctx.fillStyle = '#FDE047';
     ctx.font = '800 13px "Fredoka", sans-serif';
-    ctx.fillText(
-      `${activeBatter.homeRuns ?? 0} HR · BEST ${activeBatter.bestFt ?? 0} FT`,
-      jx + jw - 18,
-      jy + 82
-    );
+    ctx.fillText(`${activeBatter.homeRuns ?? 0} HR · BEST ${activeBatter.bestFt ?? 0} FT`, jx + jw - 16, jy + 79);
   }
   ctx.restore();
 
-  // Lush mowed stadium turf
-  const field = ctx.createLinearGradient(0, h * 0.4, 0, h);
-  field.addColorStop(0, '#15803D');
-  field.addColorStop(1, '#14532D');
-  ctx.fillStyle = field;
-  ctx.fillRect(0, h * 0.4, w, h * 0.6);
-
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
-  for (let gx = 0; gx < w; gx += 76) {
-    ctx.fillRect(gx, h * 0.4, 38, h * 0.6);
+  // 4. CURVED PADDED GREEN OUTFIELD WALL WITH YELLOW HOME RUN LINE & DISTANCE SIGNS!
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, wallYAt(0) - 24);
+  for (let i = 1; i <= 32; i++) {
+    const nx = i / 32;
+    ctx.lineTo(nx * w, wallYAt(nx) - 24);
   }
+  ctx.lineTo(w, wallYAt(1) + 12);
+  for (let i = 32; i >= 0; i--) {
+    const nx = i / 32;
+    ctx.lineTo(nx * w, wallYAt(nx) + 12);
+  }
+  ctx.closePath();
+  const wallG = ctx.createLinearGradient(0, horizonY - 46, 0, horizonY + 14);
+  wallG.addColorStop(0, '#047857');
+  wallG.addColorStop(1, '#064E3B');
+  ctx.fillStyle = wallG;
+  ctx.fill();
 
-  // Curved green padded outfield wall + iconic golden Home Run fence line + distance signs!
-  ctx.strokeStyle = '#064E3B';
-  ctx.lineWidth = 24;
-  ctx.beginPath();
-  ctx.arc(w / 2, h * 0.96, h * 0.66, Math.PI * 1.14, Math.PI * 1.86);
-  ctx.stroke();
+  // Crisp bright yellow Home Run rail along the top of the wall
   ctx.strokeStyle = '#FACC15';
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(w / 2, h * 0.96, h * 0.66, Math.PI * 1.14, Math.PI * 1.86);
+  for (let i = 0; i <= 32; i++) {
+    const nx = i / 32;
+    const x = nx * w;
+    const y = wallYAt(nx) - 24;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+  // Outfield wall distance markers
+  ctx.fillStyle = '#FEF08A';
   ctx.font = '900 12px "Fredoka", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('330 FT', w * 0.2, h * 0.445);
-  ctx.fillText('400 FT', w * 0.5, h * 0.345);
-  ctx.fillText('330 FT', w * 0.8, h * 0.445);
+  ctx.fillText('330', w * 0.14, wallYAt(0.14) - 5);
+  ctx.fillText('380', w * 0.32, wallYAt(0.32) - 5);
+  ctx.fillText('400 FT', cx, wallYAt(0.5) - 5);
+  ctx.fillText('380', w * 0.68, wallYAt(0.68) - 5);
+  ctx.fillText('330', w * 0.86, wallYAt(0.86) - 5);
+  ctx.restore();
 
-  // Clay infield diamond & dirt home-plate batter's circle
-  const plateX = w / 2;
-  const plateY = h * 0.81;
-  ctx.fillStyle = '#B45309';
+  // 5. TRUE EYE-LEVEL 3D PERSPECTIVE SUNLIT EMERALD GRASS & WARM CLAY INFIELD!
+  ctx.save();
+  // Base bright sunny Nintendo grass field
+  const turfG = ctx.createLinearGradient(0, horizonY, 0, h);
+  turfG.addColorStop(0, '#1EA346');
+  turfG.addColorStop(0.45, '#29BA52');
+  turfG.addColorStop(1, '#1E9B42');
+  ctx.fillStyle = turfG;
   ctx.beginPath();
-  ctx.moveTo(w / 2, h * 0.44);
-  ctx.lineTo(w * 0.72, h * 0.69);
-  ctx.lineTo(w / 2, h * 0.96);
-  ctx.lineTo(w * 0.28, h * 0.69);
+  ctx.moveTo(0, wallYAt(0) + 10);
+  for (let i = 1; i <= 32; i++) {
+    const nx = i / 32;
+    ctx.lineTo(nx * w, wallYAt(nx) + 10);
+  }
+  ctx.lineTo(w, h);
+  ctx.lineTo(0, h);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#15803D';
-  ctx.beginPath();
-  ctx.moveTo(w / 2, h * 0.50);
-  ctx.lineTo(w * 0.65, h * 0.69);
-  ctx.lineTo(w / 2, h * 0.84);
-  ctx.lineTo(w * 0.35, h * 0.69);
-  ctx.closePath();
-  ctx.fill();
+  ctx.clip();
 
-  // Dirt circle around home plate + chalk batter's boxes (Left & Right)
-  ctx.fillStyle = '#A16207';
-  ctx.beginPath();
-  ctx.ellipse(plateX, plateY + 12, w * 0.22, h * 0.14, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Radiating perspective mowed grass stripes fanning outward from home plate!
+  ctx.fillStyle = 'rgba(134, 239, 172, 0.22)';
+  for (let s = -7; s <= 7; s += 2) {
+    const a1 = -Math.PI * 0.5 + s * 0.135;
+    const a2 = -Math.PI * 0.5 + (s + 1) * 0.135;
+    ctx.beginPath();
+    ctx.moveTo(plateX, plateY + 40);
+    ctx.lineTo(plateX + Math.cos(a1) * w * 1.4, plateY + 40 + Math.sin(a1) * h * 1.4);
+    ctx.lineTo(plateX + Math.cos(a2) * w * 1.4, plateY + 40 + Math.sin(a2) * h * 1.4);
+    ctx.closePath();
+    ctx.fill();
+  }
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.72)';
-  ctx.lineWidth = 3;
-  // Foul lines
+  // Tan warning track hugging the outfield fence
+  ctx.strokeStyle = '#C9965E';
+  ctx.lineWidth = 18;
   ctx.beginPath();
-  ctx.moveTo(plateX, plateY + 8);
-  ctx.lineTo(w * 0.08, h * 0.42);
-  ctx.moveTo(plateX, plateY + 8);
-  ctx.lineTo(w * 0.92, h * 0.42);
+  for (let i = 0; i <= 32; i++) {
+    const nx = i / 32;
+    const x = nx * w;
+    const y = wallYAt(nx) + 14;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
   ctx.stroke();
 
-  // Chalk batter's boxes on both sides of Home Plate
-  ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-  ctx.lineWidth = 2.8;
-  ctx.strokeRect(plateX - w * 0.165, plateY - 46, w * 0.105, 108);
-  ctx.strokeRect(plateX + w * 0.06, plateY - 46, w * 0.105, 108);
-
-  // White home plate pentagon
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = '#0F172A';
-  ctx.lineWidth = 2;
+  // Perspective infield dirt arc (classic curved baseball infield clay!)
+  const clayG = ctx.createLinearGradient(0, h * 0.48, 0, h * 0.72);
+  clayG.addColorStop(0, '#C98A4B');
+  clayG.addColorStop(1, '#B8763A');
+  ctx.fillStyle = clayG;
   ctx.beginPath();
-  ctx.moveTo(plateX - 24, plateY - 6);
-  ctx.lineTo(plateX + 24, plateY - 6);
-  ctx.lineTo(plateX + 24, plateY + 8);
-  ctx.lineTo(plateX, plateY + 20);
-  ctx.lineTo(plateX - 24, plateY + 8);
+  ctx.ellipse(cx, h * 0.62, w * 0.44, h * 0.125, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lush inner infield grass cutout between mound & home plate
+  ctx.fillStyle = '#25B14D';
+  ctx.beginPath();
+  ctx.moveTo(cx, h * 0.525);
+  ctx.lineTo(cx + w * 0.34, h * 0.62);
+  ctx.lineTo(cx, h * 0.85);
+  ctx.lineTo(cx - w * 0.34, h * 0.62);
+  ctx.closePath();
+  ctx.fill();
+
+  // Distant 1st, 2nd & 3rd white canvas base bags
+  ctx.fillStyle = '#FFFFFF';
+  for (const [bx, by, rw, rh] of [
+    [cx - w * 0.32, h * 0.62, 16, 6],
+    [cx, h * 0.515, 13, 5],
+    [cx + w * 0.32, h * 0.62, 16, 6],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(bx, by - rh);
+    ctx.lineTo(bx + rw, by);
+    ctx.lineTo(bx, by + rh);
+    ctx.lineTo(bx - rw, by);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Foreground warm tan clay Home Plate Circle (fills bottom third like Wii Sports!)
+  const homeDirtG = ctx.createRadialGradient(plateX, plateY, 20, plateX, plateY + 12, w * 0.38);
+  homeDirtG.addColorStop(0, '#D89E60');
+  homeDirtG.addColorStop(0.75, '#C28244');
+  homeDirtG.addColorStop(1, '#A96B33');
+  ctx.fillStyle = homeDirtG;
+  ctx.beginPath();
+  ctx.ellipse(plateX, plateY + 18, w * 0.36, h * 0.165, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp White Perspective Foul Lines running from home plate to the foul poles!
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(plateX - 18, plateY + 6);
+  ctx.lineTo(w * 0.045, wallYAt(0.045) + 12);
+  ctx.moveTo(plateX + 18, plateY + 6);
+  ctx.lineTo(w * 0.955, wallYAt(0.955) + 12);
+  ctx.stroke();
+
+  // Perspective Trapezoidal Chalk Batter's Boxes (left & right of Home Plate!)
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+  ctx.lineWidth = 3.5;
+  for (const side of [-1, 1]) {
+    const innerTopX = plateX + side * 46;
+    const outerTopX = plateX + side * 148;
+    const innerBotX = plateX + side * 56;
+    const outerBotX = plateX + side * 192;
+    ctx.beginPath();
+    ctx.moveTo(innerTopX, plateY - 42);
+    ctx.lineTo(outerTopX, plateY - 42);
+    ctx.lineTo(outerBotX, plateY + 62);
+    ctx.lineTo(innerBotX, plateY + 62);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Big Crisp White Perspective Home Plate Pentagon!
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(plateX - 30, plateY - 10);
+  ctx.lineTo(plateX + 30, plateY - 10);
+  ctx.lineTo(plateX + 34, plateY + 7);
+  ctx.lineTo(plateX, plateY + 23);
+  ctx.lineTo(plateX - 34, plateY + 7);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
 
-  // Pitcher's dirt mound & ANIMATED WII SPORTS PITCHER!
-  const moundX = w / 2;
-  const moundY = h * 0.455;
-  ctx.fillStyle = '#92400E';
+  // 6. RAISED PITCHER'S MOUND & ANIMATED WII SPORTS PITCHER FACING THE CAMERA!
+  ctx.save();
+  const moundGrad = ctx.createRadialGradient(moundX, moundY - 4, 8, moundX, moundY + 4, 62);
+  moundGrad.addColorStop(0, '#D99E62');
+  moundGrad.addColorStop(1, '#AE7038');
+  ctx.fillStyle = moundGrad;
   ctx.beginPath();
-  ctx.ellipse(moundX, moundY + 8, 36, 15, 0, 0, Math.PI * 2);
+  ctx.ellipse(moundX, moundY + 8, 56, 19, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(moundX - 13, moundY + 4, 26, 4.5);
+  ctx.fillRect(moundX - 16, moundY + 4, 32, 4.5);
 
-  const pScale = Math.max(0.55, Math.min(0.85, h / 820));
-  const armAngle = stage === 'windup' ? -Math.PI * 0.65 - windup * 1.4 : stage === 'pitch' ? Math.PI * 0.45 : 0.2;
-  const pitchHandX = moundX + Math.cos(armAngle) * 28 * pScale;
-  const pitchHandY = moundY - 26 * pScale + Math.sin(armAngle) * 28 * pScale;
-  const pitcherColor = pitcher.color || '#38BDF8';
+  const pScale = Math.max(0.58, Math.min(0.86, h / 800));
+  const armAngle = stage === 'windup' ? -Math.PI * 0.72 - windup * 1.45 : stage === 'pitch' ? Math.PI * 0.42 : 0.15;
+  const pitchHandX = moundX + Math.cos(armAngle) * 30 * pScale;
+  const pitchHandY = moundY - 28 * pScale + Math.sin(armAngle) * 30 * pScale;
+  const pitcherColor = pitcher.color || '#2563EB';
   const { headX: pHeadX, headY: pHeadY } = drawSportsTorsoAndArms(ctx, moundX, moundY - 12 * pScale, pScale, pitcherColor, {
     handX: pitchHandX,
     handY: pitchHandY,
     armSide: -1,
-    lean: stage === 'windup' ? -windup * 0.25 : 0.15,
+    lean: stage === 'windup' ? -windup * 0.25 : 0.18,
   });
-  drawPlayerToken(ctx, pHeadX, pHeadY, 17 * pScale, pitcherColor, pitcher.name || 'Pitcher', {
+  drawPlayerToken(ctx, pHeadX, pHeadY, 18 * pScale, pitcherColor, pitcher.name || 'Pitcher', {
     avatarId: pitcher.avatarId || 'robot',
     hatId: 'none',
   });
@@ -1607,28 +1788,33 @@ export function renderHomeRun(
     ctx.arc(pitchHandX, pitchHandY, 5.5, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 
-  // 3D TRANSLUCENT WII SPORTS STRIKE ZONE BOX OVER HOME PLATE!
-  const szW = 104;
-  const szH = 106;
+  // 7. 3D TRANSLUCENT WII SPORTS STRIKE ZONE BOX FLOATING OVER HOME PLATE (CENTERED AT y = 0.71 * h!)
+  const szW = 122;
+  const szH = 120;
   const szX = plateX - szW / 2;
-  const szY = plateY - 124;
+  const szY = h * 0.71 - szH / 2;
   ctx.save();
-  drawRoundedRect(ctx, szX, szY, szW, szH, 10);
-  ctx.fillStyle = sweetSpot ? 'rgba(250, 204, 21, 0.20)' : inZone ? 'rgba(52, 211, 153, 0.14)' : 'rgba(255, 255, 255, 0.06)';
+  drawRoundedRect(ctx, szX, szY, szW, szH, 12);
+  ctx.fillStyle = sweetSpot
+    ? 'rgba(250, 204, 21, 0.26)'
+    : inZone
+    ? 'rgba(52, 211, 153, 0.18)'
+    : 'rgba(255, 255, 255, 0.12)';
   ctx.fill();
-  ctx.strokeStyle = sweetSpot ? '#FACC15' : inZone ? '#34D399' : 'rgba(255, 255, 255, 0.45)';
+  ctx.strokeStyle = sweetSpot ? '#FACC15' : inZone ? '#34D399' : 'rgba(255, 255, 255, 0.72)';
   if (inZone) {
     ctx.shadowColor = ctx.strokeStyle;
-    ctx.shadowBlur = sweetSpot ? 22 : 12;
+    ctx.shadowBlur = sweetSpot ? 26 : 14;
   }
-  ctx.lineWidth = sweetSpot ? 4.5 : 2.5;
+  ctx.lineWidth = sweetSpot ? 5 : 2.8;
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Inner 3x3 strike-zone grid
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 1.2;
+  // Inner 3x3 Wii Sports strike zone grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   for (const frac of [1 / 3, 2 / 3]) {
     ctx.moveTo(szX + szW * frac, szY);
@@ -1638,48 +1824,49 @@ export function renderHomeRun(
   }
   ctx.stroke();
 
-  // Sweet-spot contracting timing target ring inside the strike zone
+  // Contracting sweet-spot timing reticle inside strike zone
   if (state.pitchActive) {
     const zNow = Math.max(0, Number(state.pitchZ ?? 1));
-    const ringR = 16 + Math.max(0, zNow - 0.14) * 58;
-    ctx.strokeStyle = sweetSpot ? '#FACC15' : inZone ? '#34D399' : 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = sweetSpot ? 5 : 2.5;
+    const ringR = 16 + Math.max(0, zNow - 0.14) * 62;
+    ctx.strokeStyle = sweetSpot ? '#FACC15' : inZone ? '#10B981' : 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = sweetSpot ? 5.5 : 3;
     ctx.beginPath();
-    ctx.arc(plateX, szY + szH * 0.54, ringR, 0, Math.PI * 2);
+    ctx.arc(plateX, h * 0.71, ringR, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
 
-  // INCOMING 3D BASEBALL WITH SPINNING RED SEAMS & GROUND SHADOW!
+  // 8. INCOMING 3D BASEBALL ZOOMING FROM MOUND -> STRIKE ZONE WITH SPINNING RED SEAMS!
   if (state.pitchActive) {
     const z = glide('pitch-z', Number(state.pitchZ ?? 1), undefined, 0.5);
     const px = glide('pitch-x', Number(state.pitchX ?? 0.5), undefined, 0.3) * w;
     const travel = Math.max(0, Math.min(1.25, (1 - z) / 0.85));
-    const py = moundY - 12 + travel * (szY + szH * 0.54 - (moundY - 12));
-    const groundY = moundY + 8 + travel * (plateY + 6 - (moundY + 8));
-    const r = Math.max(6, 6 + travel * 20);
+    // Perspective quadratic acceleration: grows dramatically as it approaches the plate!
+    const persp = Math.pow(Math.min(1.25, travel), 1.35);
+    const py = moundY - 14 + travel * (h * 0.71 - (moundY - 14));
+    const groundY = moundY + 12 + travel * (plateY + 4 - (moundY + 12));
+    const r = Math.max(5, 5 + persp * 22);
 
-    // Ball ground shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    // Ground shadow sliding across grass & clay
+    ctx.fillStyle = 'rgba(15,23,42,0.34)';
     ctx.beginPath();
-    ctx.ellipse(px, groundY, r * 0.9, r * 0.35, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, groundY, r * 0.95, r * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Golden Moneyball aura
     if (isGolden) {
-      const aura = ctx.createRadialGradient(px, py, r * 0.4, px, py, r * 2.2);
-      aura.addColorStop(0, 'rgba(250, 204, 21, 0.85)');
+      const aura = ctx.createRadialGradient(px, py, r * 0.35, px, py, r * 2.4);
+      aura.addColorStop(0, 'rgba(250, 204, 21, 0.92)');
       aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(px, py, r * 2.2, 0, Math.PI * 2);
+      ctx.arc(px, py, r * 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
     const ballG = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, 1, px, py, r);
     ballG.addColorStop(0, '#FFFFFF');
-    ballG.addColorStop(0.75, isGolden ? '#FACC15' : '#F1F5F9');
-    ballG.addColorStop(1, isGolden ? '#CA8A04' : '#94A3B8');
+    ballG.addColorStop(0.76, isGolden ? '#FACC15' : '#F8FAFC');
+    ballG.addColorStop(1, isGolden ? '#CA8A04' : '#CBD5E1');
     ctx.fillStyle = ballG;
     ctx.strokeStyle = isGolden ? '#EA580C' : '#DC2626';
     ctx.lineWidth = 2.5;
@@ -1688,12 +1875,12 @@ export function renderHomeRun(
     ctx.fill();
     ctx.stroke();
 
-    // Spinning baseball stitching curves
+    // Spinning crimson baseball stitches
     ctx.save();
     ctx.translate(px, py);
-    ctx.rotate(time * 24);
+    ctx.rotate(time * 26);
     ctx.strokeStyle = isGolden ? '#B45309' : '#DC2626';
-    ctx.lineWidth = Math.max(1.5, r * 0.11);
+    ctx.lineWidth = Math.max(1.5, r * 0.12);
     ctx.beginPath();
     ctx.arc(-r * 0.55, 0, r * 0.62, -0.7, 0.7);
     ctx.stroke();
@@ -1703,42 +1890,59 @@ export function renderHomeRun(
     ctx.restore();
   }
 
-  // HERO ACTIVE BATTER IN THE FOREGROUND BATTER'S BOX — HUGE 1:1 REAL-TIME BAT!
+  // 9. HUGE FOREGROUND WII SPORTS BATTER (DOMINATING THE BATTER'S BOX JUST LIKE WII BASEBALL!)
   if (activeBatter) {
     const pid = String(activeBatter.playerId);
-    const bColor = String(activeBatter.color || '#F59E0B');
+    const bColor = String(activeBatter.color || '#EF4444');
     const bName = String(activeBatter.name || 'Batter');
     const isLefty = String(activeBatter.hand || 'right') === 'left';
-    const boxSign = isLefty ? 1 : -1; // Righty stands on LEFT of plate (-1), Lefty on RIGHT (+1)
-    const batterScale = Math.max(1.0, Math.min(1.48, h / 600));
-    const bx = plateX + boxSign * Math.min(w * 0.135, 168);
-    const by = plateY - 22 * batterScale;
+    const boxSign = isLefty ? 1 : -1; // Righty in LEFT batter's box (-1), Lefty in RIGHT (+1)
+    const batterScale = Math.max(1.32, Math.min(1.85, h / 465));
+    const bx = plateX + boxSign * Math.min(w * 0.165, 205);
+    const by = plateY - 46 * batterScale;
 
-    // Live phone pose -> 1:1 bat angle, tilt, elevation, and full swing sweep!
     const swingLeft = Number(activeBatter.swingAnim) || 0;
+    const swingPwr = Number(activeBatter.swingPower) || 0.85;
     let cannedAxis = axisFromAngles(
-      boxSign * 0.35 + Math.sin(time * 2.5) * 0.08,
-      1.08 + Math.sin(time * 1.8) * 0.05
+      boxSign * 0.42 + Math.sin(time * 2.6) * 0.08,
+      1.12 + Math.sin(time * 1.9) * 0.05
     );
     let cannedSpeed = 0;
     if (swingLeft > 0) {
-      const u = 1 - Math.min(1, swingLeft / 0.44);
-      // Full horizontal Wii Baseball whip sweeping directly across home plate!
-      cannedAxis = axisFromAngles(boxSign * (1.85 - u * 4.2), 0.42 - Math.sin(u * Math.PI) * 0.42);
-      cannedSpeed = 1050;
+      const u = 1 - Math.min(1, swingLeft / 0.46);
+      cannedAxis = axisFromAngles(boxSign * (1.9 - u * 4.35), 0.36 - Math.sin(u * Math.PI) * 0.44);
+      cannedSpeed = 950 + swingPwr * 450;
     }
     const batPose = heldPose(pid, { axis: cannedAxis, speed: cannedSpeed });
 
-    // Dynamic two-handed bat grip shifts organically as the player cocks, dips, or whips the phone!
-    const baseHandX = bx - boxSign * 26 * batterScale;
-    const baseHandY = by - 36 * batterScale;
+    // Dynamic two-handed bat grip tracking live phone pose!
+    const baseHandX = bx - boxSign * 28 * batterScale;
+    const baseHandY = by - 34 * batterScale;
     const handX = batPose.live
-      ? baseHandX + Math.max(-44 * batterScale, Math.min(44 * batterScale, batPose.axis[0] * 34 * batterScale))
-      : baseHandX + (swingLeft > 0 ? -boxSign * 24 * batterScale : 0);
+      ? baseHandX + Math.max(-52 * batterScale, Math.min(52 * batterScale, batPose.axis[0] * 38 * batterScale))
+      : baseHandX + (swingLeft > 0 ? -boxSign * 28 * batterScale : 0);
     const handY = batPose.live
-      ? baseHandY - Math.max(-34 * batterScale, Math.min(34 * batterScale, (batPose.axis[1] - 0.5) * 38 * batterScale))
+      ? baseHandY - Math.max(-38 * batterScale, Math.min(38 * batterScale, (batPose.axis[1] - 0.5) * 42 * batterScale))
       : baseHandY;
-    const torsoLean = batPose.live ? batPose.axis[0] * 0.22 : swingLeft > 0 ? -boxSign * 0.26 : boxSign * 0.08;
+    const torsoLean = batPose.live ? batPose.axis[0] * 0.25 : swingLeft > 0 ? -boxSign * 0.28 : boxSign * 0.08;
+
+    // Dramatic translucent Wii Sports SWING FAN across the strike zone on swing!
+    if (swingLeft > 0.14 || (batPose.live && batPose.speed > 260)) {
+      const fanAlpha = swingLeft > 0.14 ? Math.min(0.65, (swingLeft - 0.14) * 2.1) : Math.min(0.55, (batPose.speed - 260) / 700);
+      ctx.save();
+      const fanG = ctx.createRadialGradient(handX, handY, 24, handX, handY, Math.max(155, h * 0.33));
+      fanG.addColorStop(0, `rgba(255, 255, 255, 0)`);
+      fanG.addColorStop(0.55, `rgba(254, 240, 138, ${fanAlpha * 0.72})`);
+      fanG.addColorStop(1, `rgba(255, 255, 255, ${fanAlpha})`);
+      ctx.fillStyle = fanG;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      if (boxSign < 0) ctx.arc(handX, handY, Math.max(155, h * 0.33), -0.65, 0.52);
+      else ctx.arc(handX, handY, Math.max(155, h * 0.33), Math.PI - 0.52, Math.PI + 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
     const { headX, headY } = drawSportsTorsoAndArms(ctx, bx, by, batterScale, bColor, {
       handX,
@@ -1747,93 +1951,170 @@ export function renderHomeRun(
       lean: torsoLean,
     });
 
-    // GIANT REAL-TIME WOODEN BASEBALL BAT!
-    const batLen = Math.max(132, h * 0.285);
+    // HUGE REAL-TIME ASH-WOOD WII BASEBALL BAT!
+    const batLen = Math.max(162, h * 0.355);
     const { tipX, tipY } = drawBat(ctx, handX, handY, batPose, batLen, bColor, {
       glow: inZone && !activeBatter.ballFlight,
       trailKey: `bat:${pid}`,
     });
 
-    // Subtle real-time sweet-spot barrel beacon when live motion is active!
     if (batPose.live) {
       ctx.save();
-      ctx.strokeStyle = sweetSpot ? '#FACC15' : 'rgba(254, 240, 138, 0.55)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = sweetSpot ? '#FACC15' : 'rgba(255, 255, 255, 0.8)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(tipX, tipY, sweetSpot ? 15 : 10, 0, Math.PI * 2);
+      ctx.arc(tipX, tipY, sweetSpot ? 17 : 11, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
       drawCalloutPill(
         ctx,
-        bx + boxSign * 110 * batterScale,
-        by + 20 * batterScale,
-        'LIVE BAT TRACKING',
-        'rgba(16, 185, 129, 0.92)',
-        '#0F172A'
+        bx + boxSign * 85 * batterScale,
+        by + 28 * batterScale,
+        'LIVE BAT 1:1',
+        'rgba(16, 185, 129, 0.94)',
+        '#FFFFFF'
       );
     }
 
-    drawPlayerToken(ctx, headX, headY, 28 * batterScale, bColor, bName, {
+    drawPlayerToken(ctx, headX, headY, 30 * batterScale, bColor, bName, {
       playerId: pid,
       meta,
       highlight: inZone || swingLeft > 0,
     });
 
-    // Hit ball 3D parabolic flight + giant stadium Moonshot / HR / Double callout!
+    // 10. TRUE 3D PERSPECTIVE BALL FLIGHT LAUNCHING INTO THE SUNNY BLUE SKY OVER THE OUTFIELD WALL!
     const flight = activeBatter.ballFlight as
-      | { x: number; y: number; z?: number; isHr: boolean; distFt?: number; exitMph?: number }
+      | {
+          t?: number;
+          startX?: number;
+          sprayX?: number;
+          depth?: number;
+          maxDepth?: number;
+          height?: number;
+          peakHeight?: number;
+          x: number;
+          y: number;
+          z?: number;
+          isHr: boolean;
+          isFoul?: boolean;
+          distFt?: number;
+          exitMph?: number;
+          impactPower?: number;
+        }
       | null;
     if (flight) {
-      const fx = flight.x * w;
-      const fz = Number(flight.z ?? 0.2);
-      const fy = flight.y * h - fz * h * 0.38;
+      const depth = Math.max(0, Number(flight.depth ?? 0.5));
+      const height = Math.max(0, Number(flight.height ?? flight.z ?? 0.2));
+      const startScreenX = Number(flight.startX ?? 0.5) * w;
+      const spray = Number(flight.sprayX ?? 0);
+
+      // Perspective mapping: depth 0 = home plate (y=0.71h), depth 1.0 = outfield wall (y=horizonY), depth 1.4 = upper deck!
+      const mapFlightPt = (d: number, alt: number) => {
+        const groundY = h * 0.71 - (h * 0.71 - horizonY) * Math.min(1.22, d);
+        const perspShrink = 1 / (1 + d * 1.45);
+        const screenX = startScreenX + spray * w * 0.44 * Math.min(1.4, d);
+        const screenY = groundY - alt * h * (0.48 * (0.55 + 0.45 * perspShrink));
+        const radius = Math.max(4, 21 * perspShrink);
+        return { sx: screenX, sy: screenY, gy: groundY, r: radius };
+      };
+
+      const cur = mapFlightPt(depth, height);
+      const isMoon = flight.isHr && Number(flight.distFt ?? 0) >= 450;
+
+      // Ground shadow racing across the sunny grass!
+      if (!flight.isFoul && depth <= 1.04) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(cur.sx, cur.gy + 12, cur.r * 1.05, Math.max(2.5, cur.r * 0.38), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Sweeping 3D Wii Sports Baseball flight comet ribbon from bat barrel to ball!
+      const tNow = Math.min(1, Number(flight.t ?? 0.5));
+      const maxD = Number(flight.maxDepth ?? 1);
+      const peakH = Number(flight.peakHeight ?? 0.5);
       ctx.save();
-      ctx.strokeStyle = flight.isHr ? '#FACC15' : bColor;
-      ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = flight.isHr ? 18 : 6;
-      ctx.lineWidth = flight.isHr ? 7.5 : 4;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = isMoon
+        ? 'rgba(250, 204, 21, 0.92)'
+        : flight.isHr
+        ? 'rgba(253, 224, 71, 0.85)'
+        : flight.isFoul
+        ? 'rgba(251, 146, 60, 0.78)'
+        : 'rgba(255, 255, 255, 0.82)';
+      ctx.shadowColor = isMoon ? '#F97316' : flight.isHr ? '#FACC15' : '#FFFFFF';
+      ctx.shadowBlur = flight.isHr ? 22 : 10;
+      ctx.lineWidth = isMoon ? 11 : flight.isHr ? 8 : 5;
       ctx.beginPath();
-      ctx.moveTo(plateX, plateY - 40);
-      ctx.quadraticCurveTo((plateX + fx) / 2, Math.min(plateY - 60, fy) - 110, fx, fy);
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const st = (i / steps) * tNow;
+        const sd = maxD * Math.pow(st, 0.84);
+        const sh = Math.sin(Math.pow(st, 0.88) * Math.PI) * peakH;
+        const pt = mapFlightPt(sd, sh);
+        if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+        else ctx.lineTo(pt.sx, pt.sy);
+      }
       ctx.stroke();
-      ctx.fillStyle = flight.isHr ? '#FEF08A' : '#FFFFFF';
+
+      // Blazing ball halo on Home Runs / Moonshots
+      if (flight.isHr) {
+        const halo = ctx.createRadialGradient(cur.sx, cur.sy, cur.r * 0.3, cur.sx, cur.sy, cur.r * 3.1);
+        halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+        halo.addColorStop(0.5, 'rgba(249, 115, 22, 0.55)');
+        halo.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(cur.sx, cur.sy, cur.r * 3.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Crisp 3D baseball flying through the daylight sky!
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = flight.isHr ? '#EA580C' : '#DC2626';
+      ctx.lineWidth = Math.max(1.5, cur.r * 0.16);
       ctx.beginPath();
-      ctx.arc(fx, fy, flight.isHr ? 13 : 8, 0, Math.PI * 2);
+      ctx.arc(cur.sx, cur.sy, cur.r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
+    // 11. BROADCAST CONTACT CALLOUT BANNER (DISTANCE + EXIT VELOCITY + TIMING!)
     if (activeBatter.lastCallout) {
       const txt = String(activeBatter.lastCallout);
       const isHr = txt.includes('MOONSHOT') || txt.includes('HOME RUN');
-      const exitStr = Number(activeBatter.lastExitMph || 0) > 0 ? ` · ${activeBatter.lastExitMph} MPH` : '';
+      const isMiss = txt.includes('EARLY') || txt.includes('LATE') || txt.includes('STRIKE') || txt.includes('FOUL');
+      const exitStr = Number(activeBatter.lastExitMph || 0) > 0 && !txt.includes('STRIKE') ? ` · ${activeBatter.lastExitMph} MPH` : '';
+      const timingTag = String(activeBatter.lastTimingLabel || '');
+      const fullLabel = timingTag && !isMiss ? `${txt}${exitStr} · ${timingTag}` : `${txt}${exitStr}`;
       drawCalloutPill(
         ctx,
-        w / 2,
-        h * 0.29,
-        `${txt}${exitStr}`,
-        isHr ? '#FACC15' : txt.includes('EARLY') || txt.includes('LATE') || txt.includes('STRIKE') ? '#F43F5E' : '#34D399',
+        cx,
+        h * 0.295,
+        fullLabel,
+        isHr ? '#FACC15' : isMiss ? '#F43F5E' : '#10B981',
         isHr ? '#0F172A' : '#FFFFFF'
       );
     }
 
-    // Batter Step-Up spotlight banner between turns!
     if (stage === 'intro_batter') {
-      drawCalloutPill(ctx, w / 2, h * 0.52, `STEP UP TO THE PLATE: ${bName.toUpperCase()}!`, '#FACC15', '#0F172A');
+      drawCalloutPill(ctx, cx, h * 0.52, `STEP UP TO THE PLATE: ${bName.toUpperCase()}!`, '#FACC15', '#0F172A');
     }
   }
 
-  // Dugout Lineup & On-Deck Strip (for 2–8 player party tracking!)
+  // Dugout Lineup & On-Deck Strip (for 2–8 player party tracking)
   const lineup = batters.filter((b) => !String(b.playerId).startsWith('coach_'));
   if (lineup.length > 1) {
     const lx = w - 166;
-    const ly = h * 0.44;
+    const ly = h * 0.45;
     ctx.save();
-    drawRoundedRect(ctx, lx, ly, 152, Math.min(h * 0.5, 34 + lineup.length * 36), 14);
+    drawRoundedRect(ctx, lx, ly, 152, Math.min(h * 0.48, 34 + lineup.length * 36), 14);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = '#FDE047';
@@ -1847,7 +2128,7 @@ export function renderHomeRun(
       const isDeck = Boolean(b.isOnDeck);
       if (isAct) {
         drawRoundedRect(ctx, lx + 6, ry - 12, 140, 28, 8);
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
         ctx.fill();
       }
       ctx.fillStyle = String(b.color);
@@ -1867,6 +2148,6 @@ export function renderHomeRun(
   }
 
   if (cheerText) {
-    drawCalloutPill(ctx, w / 2, h * 0.21, cheerText, '#38BDF8', '#0F172A');
+    drawCalloutPill(ctx, cx, h * 0.21, cheerText, '#38BDF8', '#0F172A');
   }
 }

@@ -23,7 +23,7 @@ export const CUPS: CupDefinition[] = [
     subtitle: 'Nonstop Mario Party-style arena showdowns',
     icon: '🎉',
     accent: '#F59E0B',
-    games: ['bumper', 'coinrush', 'hotpotato', 'floorlava', 'tugofwar'],
+    games: ['bumper', 'coinrush', 'tugofwar', 'snowball', 'kart'],
   },
   {
     id: 'ultimate_mix',

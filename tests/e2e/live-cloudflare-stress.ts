@@ -105,11 +105,11 @@ async function run() {
   // 1. REST Endpoints Verification
   const t0 = performance.now();
   const health = await fetch(`${BASE_HTTP}/api/health`).then((r) => r.json());
-  if (health.status !== 'ok' || health.gamesCount !== 21) throw new Error('Bad health: ' + JSON.stringify(health));
+  if (health.status !== 'ok' || health.gamesCount !== 19) throw new Error('Bad health: ' + JSON.stringify(health));
   const qr = await fetch(`${BASE_HTTP}/api/qr?url=${encodeURIComponent(`${BASE_HTTP}/play/DEMO`)}`).then((r) => r.json());
   if (!qr.dataUrl?.startsWith('data:image/svg+xml')) throw new Error('Bad SVG QR');
   const games = await fetch(`${BASE_HTTP}/api/games`).then((r) => r.json());
-  if (games.games?.length !== 21) throw new Error('Expected 21 games');
+  if (games.games?.length !== 19) throw new Error('Expected 19 games');
   const homeRes = await fetch(BASE_HTTP);
   const playRes = await fetch(`${BASE_HTTP}/play/DEMO`);
   if (homeRes.status !== 200 || playRes.status !== 200) throw new Error('SPA routes failed');

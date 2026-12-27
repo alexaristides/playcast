@@ -83,8 +83,6 @@ async function exerciseForCount(gameId: GameId, phones: Page[]) {
     case 'archery':
     case 'bumper':
     case 'coinrush':
-    case 'hotpotato':
-    case 'floorlava':
     case 'snowball':
     case 'giftstack':
       await Promise.all(active.map((p) => p.getByTestId('primary-action-btn').click()));

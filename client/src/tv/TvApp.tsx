@@ -65,8 +65,6 @@ const GAME_POSTER_BG: Record<GameId, string> = {
   homerun: 'linear-gradient(145deg, #F59E0B 0%, #C2410C 58%, #7C2D12 100%)',
   bumper: 'linear-gradient(145deg, #06B6D4 0%, #0284C7 55%, #1E3A8A 100%)',
   coinrush: 'linear-gradient(145deg, #EAB308 0%, #B45309 55%, #78350F 100%)',
-  hotpotato: 'linear-gradient(145deg, #F43F5E 0%, #BE123C 58%, #881337 100%)',
-  floorlava: 'linear-gradient(145deg, #EC4899 0%, #9333EA 58%, #4C1D95 100%)',
   tugofwar: 'linear-gradient(145deg, #EF4444 0%, #7C3AED 55%, #1D4ED8 100%)',
   fishing: 'linear-gradient(145deg, #14B8A6 0%, #0284C7 58%, #0F172A 100%)',
   rhythm: 'linear-gradient(145deg, #D946EF 0%, #7E22CE 58%, #3B0764 100%)',
@@ -283,6 +281,7 @@ export const TvApp: React.FC = () => {
       const s = snap as GameSnapshot;
       setGameSnap(s);
       audioEngine.playCue(s.soundCue);
+      audioEngine.playImpact(s.impact);
     };
 
     const onReaction = (raw: unknown) => {
@@ -499,7 +498,7 @@ export const TvApp: React.FC = () => {
               <div className="p-4 rounded-2xl bg-amber-500/18 border-2 border-amber-300/35 space-y-1.5">
                 <div className="font-display font-bold text-amber-200 text-base">3. Couch VIP Remote</div>
                 <p className="text-xs text-white/90 leading-relaxed font-semibold">
-                  Player 1 automatically gets the <strong>VIP Remote</strong> right on their phone — launch Christmas Board, Cups, or any of the 21 games from across the room!
+                  Player 1 automatically gets the <strong>VIP Remote</strong> right on their phone — launch Christmas Board, Cups, or any of the {GAMES.length} games from across the room!
                 </p>
               </div>
               <div className="p-4 rounded-2xl bg-rose-500/18 border-2 border-rose-300/35 space-y-1.5">
@@ -1016,7 +1015,7 @@ export const TvApp: React.FC = () => {
                         onClick={() => setLobbyTab('games')}
                         className={`text-xs font-black hover:underline ${isLight ? 'text-blue-700' : 'text-amber-300'}`}
                       >
-                        Browse all 21 games →
+                        Browse all {GAMES.length} games →
                       </button>
                     </div>
                     <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
@@ -1063,7 +1062,7 @@ export const TvApp: React.FC = () => {
                       }`}
                     >
                       <Gamepad2 className="w-3.5 h-3.5" />
-                      <span>All 21 Games</span>
+                      <span>All {GAMES.length} Games</span>
                     </button>
                     {(['sports', 'party', 'skill', 'holiday'] as GameCategory[]).map((cat) => (
                       <button

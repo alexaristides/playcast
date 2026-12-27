@@ -12,8 +12,6 @@ import {
   ARENA_ASPECT as RENDER_ARENA_ASPECT,
   fitArena,
   renderCoinRush,
-  renderFloorLava,
-  renderHotPotato,
 } from '../../client/src/tv/renderers/partyRenderers';
 import { renderSnowball } from '../../client/src/tv/renderers/holidayRenderers';
 import { createStickSender, STICK_SEND_INTERVAL_MS } from '../../client/src/controller/controls/VirtualJoystick';
@@ -845,55 +843,6 @@ describe('#14 Shuffle never repeats a game back-to-back across the 20-game bound
 // ---------------------------------------------------------------------------------------------
 
 describe('#6 the avatar only ever moves while the thumb is really on the stick', () => {
-  it('Floor is Lava: a stick released while splashed stays released after the respawn', () => {
-    let tested = 0;
-    for (let attempt = 0; attempt < 5 && tested === 0; attempt++) {
-      const game = startGame('floorlava', makePlayers(2));
-      const me = () => ((game.getSnapshot().state as AnyState).players as AnyState[]).find((p) => p.playerId === 'p_1')!;
-      let guard = 0;
-
-      // Run to a tile that is NOT the safe colour and keep pushing until the floor drops.
-      while (game.phase === 'playing' && !me().fallen && guard++ < 3000) {
-        const state = game.getSnapshot().state as AnyState;
-        const grid = state.grid as string[];
-        const unsafe = grid.findIndex((c) => c !== state.safeColor.id);
-        const tx = 0.14 + ((unsafe % 4) + 0.5) * 0.18;
-        const ty = 0.16 + (Math.floor(unsafe / 4) + 0.5) * 0.18;
-        const dir = arenaDir(tx - me().x, ty - me().y);
-        // Always a full, non-zero push (as a thumb held on the stick would be).
-        game.handleInput('p_1', { type: 'move', x: dir.dist > 0 ? dir.x : 1, y: dir.dist > 0 ? dir.y : 0 });
-        game.step(1 / 30);
-      }
-      if (!me().fallen) continue;
-
-      // Thumb comes off the stick while the avatar is in the water.
-      game.handleInput('p_1', { type: 'move', x: 0, y: 0 });
-      while (game.phase === 'playing' && me().fallen && guard++ < 6000) game.step(1 / 30);
-      if (game.phase !== 'playing') continue;
-
-      const at = { x: me().x, y: me().y };
-      for (let i = 0; i < 45 && game.phase === 'playing' && !me().fallen; i++) {
-        game.step(1 / 30);
-        expect(me().x).toBe(at.x);
-        expect(me().y).toBe(at.y);
-      }
-      tested += 1;
-    }
-    expect(tested).toBe(1);
-  });
-
-  it('Floor is Lava: a dropped phone stops running', () => {
-    const game = startGame('floorlava', makePlayers(2));
-    const me = () => ((game.getSnapshot().state as AnyState).players as AnyState[]).find((p) => p.playerId === 'p_1')!;
-    game.handleInput('p_1', { type: 'move', x: -1, y: 0 });
-    for (let i = 0; i < 5; i++) game.step(1 / 30);
-    game.updatePlayerConnection('p_1', false);
-    game.step(1 / 30);
-    const x = me().x;
-    for (let i = 0; i < 10; i++) game.step(1 / 30);
-    expect(me().x).toBe(x);
-  });
-
   it('Bumper: a stick held through the round break works from the first tick of the next round', () => {
     const game = startGame('bumper', makePlayers(2));
     const state = () => game.getSnapshot().state as AnyState;
@@ -992,12 +941,6 @@ describe('#8 arena games move and collide in true on-screen proportions', () => 
     internals[privateKey].p_1.y = 0.5;
     internals[privateKey].p_2.x = 0.2;
     internals[privateKey].p_2.y = 0.2;
-    if (gameId === 'hotpotato') {
-      // The bomb holder runs faster: always measure the same (bomb-free) runner.
-      const runners = internals.runners as unknown as Record<string, AnyState>;
-      runners.p_1.hasBomb = false;
-      runners.p_2.hasBomb = true;
-    }
     if (gameId === 'coinrush') {
       // No ice traps in the way (they freeze the runner) and none spawning during the measurement.
       const coin = game as unknown as { items: unknown[]; spawnTimer: number };
@@ -1015,9 +958,7 @@ describe('#8 arena games move and collide in true on-screen proportions', () => 
 
   for (const [gameId, listKey] of [
     ['coinrush', 'runners'],
-    ['hotpotato', 'runners'],
     ['snowball', 'fighters'],
-    ['floorlava', 'players'],
   ] as const) {
     it(`${gameId}: same on-screen speed in every direction, and 45 degrees is 45 degrees`, () => {
       const right = travel(gameId, listKey, { x: 1, y: 0 }, 0.3);
@@ -1039,39 +980,6 @@ describe('#8 arena games move and collide in true on-screen proportions', () => 
       expect(diag.dy / diag.dx).toBeLessThan(1.02);
     });
   }
-
-  it('Hot Potato: the bomb passes at the same on-screen distance from the side and from above', () => {
-    function tagPixels(axis: 'x' | 'y'): number {
-      const game = startGame('hotpotato', makePlayers(2));
-      const internals = game as unknown as { runners: Record<string, AnyState> };
-      const holder = Object.values(internals.runners).find((r) => r.hasBomb)!;
-      const other = Object.values(internals.runners).find((r) => !r.hasBomb)!;
-      holder.x = 0.5;
-      holder.y = 0.5;
-      holder.tagImmunity = 0;
-      other.tagImmunity = 0;
-      other.x = axis === 'x' ? 0.8 : 0.5;
-      other.y = axis === 'y' ? 0.85 : 0.5;
-      holder.ix = axis === 'x' ? 1 : 0;
-      holder.iy = axis === 'y' ? 1 : 0;
-      let guard = 0;
-      let last = 0;
-      while (holder.hasBomb && guard++ < 600) {
-        last = Math.hypot((other.x - holder.x) * screen.w, (other.y - holder.y) * screen.h);
-        game.step(1 / 120);
-      }
-      expect(holder.hasBomb).toBe(false);
-      return last;
-    }
-    const side = tagPixels('x');
-    const above = tagPixels('y');
-    expect(above / side).toBeGreaterThan(0.9);
-    expect(above / side).toBeLessThan(1.1);
-    // ...and that distance is two token radii: the bomb passes when the drawn tokens touch.
-    const state = startGame('hotpotato', makePlayers(2)).getSnapshot().state as AnyState;
-    expect(side).toBeLessThanOrEqual(2 * state.playerRadius * screen.unit + 1);
-    expect(side).toBeGreaterThan(2 * state.playerRadius * screen.unit * 0.8);
-  });
 
   it('Snowball: a ball thrown at 45 degrees flies at 45 degrees on screen and hits a circular target', () => {
     const game = startGame('snowball', makePlayers(2));
@@ -1164,8 +1072,6 @@ describe('#8 arena games move and collide in true on-screen proportions', () => 
     it(`the TV draws tokens, snowballs and forts at the server's hit size on a ${canvasW}x${canvasH} canvas`, () => {
       const cases = [
         { gameId: 'coinrush', render: renderCoinRush, listKey: 'runners', pad: 34 },
-        { gameId: 'hotpotato', render: renderHotPotato, listKey: 'runners', pad: 38 },
-        { gameId: 'floorlava', render: renderFloorLava, listKey: 'players', pad: 0 },
         { gameId: 'snowball', render: renderSnowball, listKey: 'fighters', pad: 38 },
       ] as const;
 
@@ -1183,8 +1089,7 @@ describe('#8 arena games move and collide in true on-screen proportions', () => 
         const arena = fitArena(canvasW, canvasH, c.pad);
         expect(state.playerRadius).toBeGreaterThan(0.02);
         for (const p of state[c.listKey] as AnyState[]) {
-          const dead = c.gameId === 'hotpotato' && !p.alive;
-          const r = state.playerRadius * arena.unit * (dead ? 0.75 : 1);
+          const r = state.playerRadius * arena.unit;
           expect(hasCircle(circles, arena.x + p.x * arena.w, arena.y + p.y * arena.h, r)).toBe(true);
         }
         if (c.gameId === 'snowball') {
@@ -1201,7 +1106,7 @@ describe('#8 arena games move and collide in true on-screen proportions', () => 
   }
 
   it('arena games still play to the end with bots only and with 8 players', () => {
-    for (const gameId of ['coinrush', 'hotpotato', 'snowball', 'floorlava'] as const) {
+    for (const gameId of ['coinrush', 'snowball'] as const) {
       for (const count of [2, 8]) {
         const game = createGame(gameId, makePlayers(count, { bots: true }), { introDuration: 0.1, durationOverride: 20 });
         game.init();

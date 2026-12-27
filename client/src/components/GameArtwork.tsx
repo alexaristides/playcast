@@ -116,28 +116,6 @@ export const GameEmblem: React.FC<{ gameId: GameId; size?: number; className?: s
         </svg>
       );
 
-    case 'hotpotato':
-      return (
-        <svg viewBox="0 0 64 64" style={s} className={className}>
-          <rect x="14" y="24" width="36" height="30" rx="7" fill="#DC2626" stroke="#FCA5A5" strokeWidth="2.2" />
-          <rect x="29" y="24" width="6" height="30" fill="#FACC15" />
-          <rect x="14" y="36" width="36" height="6" fill="#FACC15" />
-          <path d="M32 24 Q34 14 43 12" fill="none" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
-          <polygon points="45,4 48,10 55,10 49,14 51,20 45,16 39,20 41,14 35,10 42,10" fill="#FDE047" />
-        </svg>
-      );
-
-    case 'floorlava':
-      return (
-        <svg viewBox="0 0 64 64" style={s} className={className}>
-          <rect x="8" y="8" width="22" height="22" rx="6" fill="#E63946" stroke="#FFFFFF" strokeWidth="2" />
-          <rect x="34" y="8" width="22" height="22" rx="6" fill="#2563EB" stroke="#FFFFFF" strokeWidth="2" />
-          <rect x="8" y="34" width="22" height="22" rx="6" fill="#10B981" stroke="#FFFFFF" strokeWidth="2" />
-          <rect x="34" y="34" width="22" height="22" rx="6" fill="#F59E0B" stroke="#FEF08A" strokeWidth="3" />
-          <polygon points="45,39 47,43 51,43 48,46 49,50 45,48 41,50 42,46 39,43 43,43" fill="#FFFFFF" />
-        </svg>
-      );
-
     case 'tugofwar':
       return (
         <svg viewBox="0 0 64 64" style={s} className={className}>

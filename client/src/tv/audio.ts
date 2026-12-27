@@ -1,9 +1,11 @@
-import type { GameSoundCue } from '@shared/types';
+import type { GameImpactEvent, GameSoundCue } from '@shared/types';
 
 class PlaycastAudioEngine {
   private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private lastCueId = -1;
+  private lastImpactId = -1;
   private bgmTimer: ReturnType<typeof setInterval> | null = null;
   private bgmStep = 0;
 
@@ -25,6 +27,20 @@ class PlaycastAudioEngine {
     }
   }
 
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const len = Math.floor(ctx.sampleRate * 1.2);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buf;
+    return buf;
+  }
+
   private tone(freq: number, dur: number, type: OscillatorType = 'triangle', gainVal = 0.14, delay = 0): void {
     if (this.muted) return;
     this.unlock();
@@ -37,13 +53,150 @@ class PlaycastAudioEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, gainVal), now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + dur + 0.02);
+  }
+
+  /** Sub-bass kinetic impact punch (sweeps downward rapidly like a real physical strike!). */
+  private punch(startFreq: number, endFreq: number, dur: number, gainVal: number, delay = 0): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + dur);
+    gain.gain.setValueAtTime(Math.max(0.001, gainVal), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  /** Filtered white-noise burst for authentic wood-bat CRACK, tennis string THWACK, pin clatter & crowd roar! */
+  private noiseBurst(
+    dur: number,
+    freq: number,
+    q: number,
+    gainVal: number,
+    delay = 0,
+    filterType: BiquadFilterType = 'bandpass',
+    attack = 0.004
+  ): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, now);
+    filter.Q.setValueAtTime(q, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(Math.max(0.001, gainVal), now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + dur + 0.03);
+  }
+
+  public playImpact(impact: GameImpactEvent | null | undefined): void {
+    if (!impact || impact.id === this.lastImpactId || this.muted) return;
+    this.lastImpactId = impact.id;
+    const p = Math.max(0.15, Math.min(1, impact.power));
+
+    switch (impact.kind) {
+      case 'moonshot': {
+        // THUNDEROUS WOODEN BAT CRACK + DEEP BASS BOOM + STADIUM CROWD ROAR!
+        this.noiseBurst(0.075, 2200, 1.4, 0.55, 0, 'bandpass', 0.002);
+        this.noiseBurst(0.045, 3600, 1.8, 0.38, 0, 'highpass', 0.001);
+        this.tone(720, 0.055, 'triangle', 0.24, 0);
+        this.punch(165, 36, 0.24, 0.52, 0);
+        // Crowd erupts in sunlit ballpark cheer!
+        this.noiseBurst(0.95, 950, 0.7, 0.19, 0.09, 'bandpass', 0.14);
+        this.tone(523, 0.12, 'triangle', 0.18, 0.12);
+        this.tone(659, 0.12, 'triangle', 0.18, 0.2);
+        this.tone(784, 0.14, 'triangle', 0.2, 0.28);
+        this.tone(1046, 0.36, 'triangle', 0.24, 0.36);
+        break;
+      }
+      case 'homerun': {
+        // Crisp ash-wood crack + solid bass kick + crowd cheer!
+        this.noiseBurst(0.068, 2050, 1.6, 0.32 + p * 0.2, 0, 'bandpass', 0.002);
+        this.tone(640, 0.05, 'triangle', 0.16 + p * 0.08, 0);
+        this.punch(145, 42, 0.19, 0.3 + p * 0.18, 0);
+        this.noiseBurst(0.72, 900, 0.75, 0.14, 0.1, 'bandpass', 0.12);
+        break;
+      }
+      case 'bat_hit': {
+        // Authentic wooden-bat hit scaled cleanly from gentle check-swing tap to ripping double!
+        this.noiseBurst(0.055, 1750 + p * 450, 2.0, 0.14 + p * 0.26, 0, 'bandpass', 0.002);
+        this.tone(520 + p * 180, 0.042, 'triangle', 0.08 + p * 0.12, 0);
+        this.punch(130, 48, 0.12 + p * 0.06, 0.12 + p * 0.24, 0);
+        break;
+      }
+      case 'foul': {
+        // Sharp high edge-of-barrel tick!
+        this.noiseBurst(0.04, 3100, 3.2, 0.24, 0, 'bandpass', 0.002);
+        this.tone(980, 0.035, 'triangle', 0.11, 0);
+        break;
+      }
+      case 'tennis_smash': {
+        // Booming Wimbledon string POP + bass slam + sizzling gold chime!
+        this.noiseBurst(0.065, 1150, 1.8, 0.44, 0, 'bandpass', 0.002);
+        this.punch(260, 56, 0.18, 0.44, 0);
+        this.tone(420, 0.08, 'triangle', 0.2, 0.01);
+        this.tone(880, 0.18, 'sine', 0.16, 0.05);
+        break;
+      }
+      case 'tennis_hit': {
+        // Tight hollow racket-string THWACK scaled by swing speed & timing!
+        this.noiseBurst(0.05, 920 + p * 350, 2.3, 0.16 + p * 0.22, 0, 'bandpass', 0.002);
+        this.punch(220 + p * 60, 74, 0.11, 0.14 + p * 0.22, 0);
+        break;
+      }
+      case 'bowl_strike': {
+        // EXPLOSIVE 10-PIN MAPLE CRASH + BOWLING ALLEY CHEER!
+        this.punch(120, 34, 0.26, 0.48, 0);
+        const knockTimes = [0, 0.025, 0.052, 0.085, 0.125, 0.17, 0.22];
+        knockTimes.forEach((dt, idx) => {
+          this.noiseBurst(0.06, 1300 + (idx % 4) * 340, 2.8, 0.34 - idx * 0.03, dt, 'bandpass', 0.002);
+          this.tone(880 + (idx % 3) * 210, 0.045, 'triangle', 0.12, dt);
+        });
+        this.noiseBurst(0.85, 980, 0.75, 0.16, 0.14, 'bandpass', 0.12);
+        break;
+      }
+      case 'bowl_pins': {
+        // Staggered maple pin clatter scaled by pins knocked + ball velocity!
+        this.punch(115, 42, 0.16, 0.16 + p * 0.24, 0);
+        const knocks = Math.max(2, Math.round(2 + p * 4));
+        for (let i = 0; i < knocks; i++) {
+          const dt = i * 0.042;
+          this.noiseBurst(0.055, 1250 + (i % 3) * 380, 3.0, 0.15 + p * 0.18 - i * 0.02, dt, 'bandpass', 0.002);
+          this.tone(820 + (i % 3) * 190, 0.04, 'triangle', 0.08 + p * 0.06, dt);
+        }
+        break;
+      }
+    }
   }
 
   public playCue(cue: GameSoundCue | null | undefined): void {
@@ -105,8 +258,8 @@ class PlaycastAudioEngine {
         this.tone(175, 0.22, 'sawtooth', 0.11, 0.11);
         break;
       case 'whoosh':
-        this.tone(420 * p, 0.09, 'sine', 0.09);
-        this.tone(640 * p, 0.07, 'sine', 0.07, 0.03);
+        this.noiseBurst(0.085, 620 * p, 1.2, 0.09, 0, 'bandpass', 0.015);
+        this.tone(420 * p, 0.08, 'sine', 0.07);
         break;
       case 'pop':
         this.tone(540 * p, 0.06, 'sine', 0.12);

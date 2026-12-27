@@ -317,6 +317,35 @@
   animation: reactionFloat 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Power-scaled Wii Sports phone controller impact kick (works even on iPhones without navigator.vibrate!) */
+@keyframes phoneImpactShake {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  15% {
+    transform: translate3d(calc(var(--phone-shake-px, 8px) * -1), calc(var(--phone-shake-px, 8px) * 0.7), 0) scale(1.015);
+  }
+  32% {
+    transform: translate3d(var(--phone-shake-px, 8px), calc(var(--phone-shake-px, 8px) * -0.6), 0) scale(0.99);
+  }
+  50% {
+    transform: translate3d(calc(var(--phone-shake-px, 8px) * -0.65), calc(var(--phone-shake-px, 8px) * -0.35), 0);
+  }
+  70% {
+    transform: translate3d(calc(var(--phone-shake-px, 8px) * 0.4), calc(var(--phone-shake-px, 8px) * 0.3), 0);
+  }
+  88% {
+    transform: translate3d(calc(var(--phone-shake-px, 8px) * -0.2), 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.phone-impact-shake {
+  animation: phoneImpactShake 0.3s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
 /* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

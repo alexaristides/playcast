@@ -243,16 +243,37 @@ export class TennisGame extends BaseGame {
 
     if (sp) {
       sp.swingAnim = 0.36;
+      const sx = clamp(0.5 + (sp.x - 0.5) * (0.48 + sp.y * 0.36), 0.14, 0.86);
+      const sy = clamp(0.24 + sp.y * 0.62, 0.22, 0.88);
       if (powerServe) {
         sp.smashes += 1;
         sp.lastCallout = `ROCKET SERVE! ${this.ball.speedMph}MPH`;
         sp.calloutTimer = 1.1;
         this.addScore(sp.playerId, 15);
         this.emitSound('smash');
+        this.emitImpact({
+          playerId: sp.playerId,
+          power: 0.94,
+          x: sx,
+          y: sy,
+          kind: 'tennis_smash',
+          freezeMs: 88,
+          shakePx: 26,
+          label: `ROCKET SERVE! ${this.ball.speedMph} MPH`,
+        });
         const name = this.playerMap.get(sp.playerId)?.name ?? 'Server';
         this.hudMessage = `${name} BLASTS A ${this.ball.speedMph} MPH ROCKET SERVE!!`;
       } else {
         this.emitSound('hit');
+        this.emitImpact({
+          playerId: sp.playerId,
+          power: 0.36,
+          x: sx,
+          y: sy,
+          kind: 'tennis_hit',
+          freezeMs: 20,
+          shakePx: 6,
+        });
       }
     }
     this.updateStatuses();
@@ -296,6 +317,7 @@ export class TennisGame extends BaseGame {
     if (!cp.onCourt) return;
 
     if (cp.swingLock > 0) {
+      cp.swingAnim = Math.max(cp.swingAnim, 0.16);
       cp.swingLock = Math.min(MAX_SWING_LOCK_SEC, cp.swingLock + FLAIL_EXTEND_SEC);
       if (cp.swingLock >= FLAIL_WARN_SEC) {
         cp.lastCallout = 'TOO WILD!';
@@ -443,22 +465,76 @@ export class TennisGame extends BaseGame {
     const nextDur = clamp(baseFlight - this.ball.rally * 0.018, 0.74, 1.58);
 
     const placeWord = targetX < 0.36 ? 'LEFT' : targetX > 0.64 ? 'RIGHT' : 'CENTER';
+    const timingQuality = clamp(1 - timingErr / 0.36, 0, 1);
+    const hitPower = clamp(rawPower * 0.65 + timingQuality * 0.4, 0.22, 1.0);
+    const sx = clamp(0.5 + (cp.x - 0.5) * (0.48 + cp.y * 0.36), 0.14, 0.86);
+    const sy = clamp(0.24 + cp.y * 0.62, 0.22, 0.88);
     if (isPerfect) {
       cp.smashes += 1;
       cp.lastCallout = `SMASH ${placeWord}! ${speedMph}MPH`;
       this.emitSound('smash');
+      this.emitImpact({
+        playerId,
+        power: clamp(0.84 + rawPower * 0.16, 0.84, 1.0),
+        x: sx,
+        y: sy,
+        kind: 'tennis_smash',
+        freezeMs: Math.round(72 + rawPower * 34),
+        shakePx: Math.round(18 + rawPower * 12),
+        label: `SMASH! ${speedMph} MPH`,
+      });
     } else if (lob) {
       cp.lastCallout = `HIGH LOB ${placeWord}!`;
       this.emitSound('hit', 1.18);
+      this.emitImpact({
+        playerId,
+        power: clamp(0.24 + rawPower * 0.22, 0.24, 0.46),
+        x: sx,
+        y: sy,
+        kind: 'tennis_hit',
+        freezeMs: 18,
+        shakePx: Math.round(4 + rawPower * 5),
+        label: 'HIGH LOB!',
+      });
     } else if (shotType === 'topspin') {
       cp.lastCallout = `TOPSPIN ${placeWord}!`;
       this.emitSound('hit', 1.1);
+      this.emitImpact({
+        playerId,
+        power: clamp(hitPower * 0.8, 0.3, 0.8),
+        x: sx,
+        y: sy,
+        kind: 'tennis_hit',
+        freezeMs: Math.round(26 + hitPower * 34),
+        shakePx: Math.round(7 + hitPower * 12),
+        label: `TOPSPIN ${speedMph} MPH`,
+      });
     } else if (shotType === 'slice') {
       cp.lastCallout = `SLICE ${placeWord}!`;
       this.emitSound('hit', 0.92);
+      this.emitImpact({
+        playerId,
+        power: clamp(hitPower * 0.66, 0.25, 0.68),
+        x: sx,
+        y: sy,
+        kind: 'tennis_hit',
+        freezeMs: Math.round(22 + hitPower * 24),
+        shakePx: Math.round(5 + hitPower * 10),
+        label: `SLICE ${speedMph} MPH`,
+      });
     } else {
       cp.lastCallout = `${stroke.toUpperCase()} ${placeWord}!`;
       this.emitSound('hit');
+      this.emitImpact({
+        playerId,
+        power: clamp(hitPower * 0.76, 0.28, 0.76),
+        x: sx,
+        y: sy,
+        kind: 'tennis_hit',
+        freezeMs: Math.round(24 + hitPower * 30),
+        shakePx: Math.round(6 + hitPower * 11),
+        label: `${speedMph} MPH`,
+      });
     }
     cp.calloutTimer = 1.05;
 

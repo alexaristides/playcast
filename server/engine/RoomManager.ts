@@ -439,7 +439,7 @@ class PartyRoom {
     this.modeResults = null;
     this.ensurePracticeCoachIfSolo();
     this.launchGame(gameId, {
-      introDuration: this.introDurationOverride ?? 1.2,
+      introDuration: this.introDurationOverride ?? 4.5,
       durationOverride: this.gameDurationOverride ?? 180,
     });
     return { ok: true };

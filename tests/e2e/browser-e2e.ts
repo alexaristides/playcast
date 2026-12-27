@@ -204,8 +204,6 @@ async function exerciseGameButtons(gameId: GameId, phones: Page[]) {
     }
     case 'bumper':
     case 'coinrush':
-    case 'hotpotato':
-    case 'floorlava':
     case 'snowball': {
       await dragElement(p0, 'virtual-joystick', 36, -24);
       await p0.getByTestId('primary-action-btn').click();

@@ -8,8 +8,6 @@ export type GameId =
   | 'homerun'
   | 'bumper'
   | 'coinrush'
-  | 'hotpotato'
-  | 'floorlava'
   | 'tugofwar'
   | 'fishing'
   | 'rhythm'
@@ -255,6 +253,31 @@ export interface GameSoundCue {
   pitch?: number;
 }
 
+export interface GameImpactEvent {
+  id: number;
+  playerId?: string;
+  /** Normalized impact force 0.15..1.0 driven by swing speed + timing precision */
+  power: number;
+  /** Exact normalized screen contact point (0..1, 0..1) */
+  x: number;
+  y: number;
+  kind:
+    | 'bat_hit'
+    | 'homerun'
+    | 'moonshot'
+    | 'foul'
+    | 'tennis_hit'
+    | 'tennis_smash'
+    | 'bowl_pins'
+    | 'bowl_strike';
+  /** Impact hit-stop freeze duration in ms (0..145) */
+  freezeMs: number;
+  /** Power-scaled camera shake amplitude in px (4..36) */
+  shakePx: number;
+  /** Optional short punchy contact callout at the strike point */
+  label?: string;
+}
+
 export interface GameSnapshot {
   gameId: GameId;
   elapsed: number;
@@ -271,6 +294,7 @@ export interface GameSnapshot {
   playerStatus?: Record<string, string>;
   state: Record<string, unknown>;
   soundCue?: GameSoundCue | null;
+  impact?: GameImpactEvent | null;
 }
 
 export interface RoomSnapshot {

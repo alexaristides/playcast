@@ -17,10 +17,20 @@ interface BatterState {
   pitchesFaced: number;
   pitchResults: PitchOutcome[];
   lastCallout: string;
+  lastTimingLabel: string;
   lastExitMph: number;
   lastDistFt: number;
+  lastImpactPower: number;
   ballFlight: {
     active: boolean;
+    t: number;
+    duration: number;
+    startX: number;
+    sprayX: number;
+    depth: number;
+    maxDepth: number;
+    height: number;
+    peakHeight: number;
     x: number;
     y: number;
     z: number;
@@ -28,8 +38,10 @@ interface BatterState {
     vy: number;
     vz: number;
     isHr: boolean;
+    isFoul: boolean;
     distFt: number;
     exitMph: number;
+    impactPower: number;
   };
 }
 
@@ -130,9 +142,32 @@ export class HomeRunGame extends BaseGame {
         pitchesFaced: 0,
         pitchResults: Array.from({ length: this.pitchesPerBatter }, () => 'pending'),
         lastCallout: '',
+        lastTimingLabel: '',
         lastExitMph: 0,
         lastDistFt: 0,
-        ballFlight: { active: false, x: 0.5, y: 0.8, z: 0.05, vx: 0, vy: 0, vz: 0, isHr: false, distFt: 0, exitMph: 0 },
+        lastImpactPower: 0,
+        ballFlight: {
+          active: false,
+          t: 0,
+          duration: 1.2,
+          startX: 0.5,
+          sprayX: 0,
+          depth: 0,
+          maxDepth: 1,
+          height: 0,
+          peakHeight: 0.5,
+          x: 0.5,
+          y: 0.72,
+          z: 0.05,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          isHr: false,
+          isFoul: false,
+          distFt: 0,
+          exitMph: 0,
+          impactPower: 0,
+        },
       };
     }
 
@@ -208,7 +243,7 @@ export class HomeRunGame extends BaseGame {
     if (playerId !== this.getActiveBatterId()) return;
     if (b.swungThisPitch) return;
 
-    const rawPower = clamp(safeNumber(packet.power, 0.85), 0.38, 1.0);
+    const rawPower = clamp(safeNumber(packet.power, 0.85), 0.32, 1.0);
     const rawDir = clamp(safeNumber(packet.dir, 0), -1, 1);
 
     // Practice swing during windup / between pitches: animate the bat cleanly without burning a pitch!
@@ -232,106 +267,236 @@ export class HomeRunGame extends BaseGame {
     }
 
     b.swungThisPitch = true;
-    b.swingAnim = 0.44;
+    b.swingAnim = 0.46;
     b.swingPower = rawPower;
 
     const spec = this.currentSpec;
     const mult = spec.golden ? 2 : 1;
     const signedDelta = seenZ - SWEET_Z; // > 0 = early, < 0 = late
     const err = Math.abs(signedDelta);
+    const timingQuality = clamp(1 - err / 0.24, 0, 1);
+    const contactX = clamp(this.pitchX, 0.36, 0.64);
+    const contactY = 0.71;
 
     // Authentic Wii Sports spray direction:
     // Right-handed batter pulls early swings to Left Field (-x) and pushes late swings to Right Field (+x);
     // Left-handed batter is mirrored! Blended softly with physical gyro swing direction.
     const handSign = b.hand === 'left' ? -1 : 1;
-    const timingSpray = clamp(-signedDelta * 3.1 * handSign, -0.75, 0.75);
-    const sprayX = clamp(timingSpray * 0.8 + rawDir * 0.25, -0.82, 0.82);
+    const timingSpray = clamp(-signedDelta * 3.1 * handSign, -0.78, 0.78);
+    const sprayX = clamp(timingSpray * 0.8 + rawDir * 0.25, -0.86, 0.86);
+    const batterName = this.playerMap.get(playerId)?.name ?? 'Batter';
 
-    if (err <= 0.055) {
-      const dist = Math.round(395 + rawPower * 115 + randRange(-8, 12));
-      const exitMph = Math.round(98 + rawPower * 22);
+    if (err <= 0.055 && rawPower >= 0.76) {
+      // DEAD-CENTER SWEET SPOT + FAST WHIP = UPPER-DECK WII SPORTS MOONSHOT!
+      const dist = Math.round(448 + (rawPower - 0.76) * 320 + timingQuality * 20 + randRange(-6, 10));
+      const exitMph = Math.round(108 + (rawPower - 0.76) * 58 + timingQuality * 4);
+      const impactPower = clamp(0.88 + (rawPower - 0.76) * 0.5, 0.88, 1.0);
       b.homeRuns += 1;
       b.hits += 1;
       b.bestFt = Math.max(b.bestFt, dist);
       b.lastExitMph = exitMph;
       b.lastDistFt = dist;
+      b.lastImpactPower = impactPower;
+      b.lastTimingLabel = 'SWEET SPOT!';
       b.pitchResults[this.pitchInTurn] = 'hr';
-      const pts = rawPower >= 0.62 ? 120 * mult : 95 * mult;
-      this.addScore(playerId, pts);
-      b.lastCallout = dist >= 450 ? `MOONSHOT! ${dist}ft` : `HOME RUN! ${dist}ft`;
+      this.addScore(playerId, 120 * mult);
+      b.lastCallout = dist >= 455 ? `MOONSHOT! ${dist}ft` : `HOME RUN! ${dist}ft`;
       b.ballFlight = {
         active: true,
-        x: 0.5,
-        y: 0.78,
+        t: 0,
+        duration: 1.5,
+        startX: contactX,
+        sprayX,
+        depth: 0,
+        maxDepth: clamp(1.16 + (dist - 440) / 260, 1.16, 1.48),
+        height: 0.08,
+        peakHeight: 0.96,
+        x: contactX,
+        y: contactY,
         z: 0.08,
         vx: sprayX * 0.55,
         vy: -(0.88 + rawPower * 0.28),
         vz: 0.85 + rawPower * 0.35,
         isHr: true,
+        isFoul: false,
         distFt: dist,
         exitMph,
+        impactPower,
       };
-      this.fireworksTimer = 1.6;
+      this.fireworksTimer = 1.9;
       this.emitSound('strike');
-      this.hudMessage = `${this.playerMap.get(playerId)?.name} CRUSHES A ${dist}ft ${exitMph} MPH ${spec.golden ? '2x ' : ''}MOONSHOT!!`;
-      this.enterResultPhase(1.25);
-    } else if (err <= 0.12) {
-      const dist = Math.round(345 + rawPower * 85 + randRange(-10, 12));
-      const exitMph = Math.round(90 + rawPower * 18);
+      this.emitImpact({
+        playerId,
+        power: impactPower,
+        x: contactX,
+        y: contactY,
+        kind: 'moonshot',
+        freezeMs: Math.round(108 + rawPower * 32),
+        shakePx: Math.round(25 + rawPower * 11),
+        label: `CRUSHED! ${exitMph} MPH`,
+      });
+      this.hudMessage = `${batterName} CRUSHES A ${dist}ft ${exitMph} MPH ${spec.golden ? '2x ' : ''}MOONSHOT!!`;
+      this.enterResultPhase(1.55);
+    } else if ((err <= 0.055 && rawPower >= 0.56) || (err <= 0.12 && rawPower >= 0.62)) {
+      // SOLID BARREL + STRONG SWING = HOME RUN OVER THE OUTFIELD WALL!
+      const speedNorm = clamp((rawPower - 0.56) / 0.44, 0, 1);
+      const dist = Math.round(355 + speedNorm * 82 + timingQuality * 20 + randRange(-7, 10));
+      const exitMph = Math.round(94 + speedNorm * 16 + timingQuality * 5);
+      const impactPower = clamp(0.64 + speedNorm * 0.22 + timingQuality * 0.06, 0.64, 0.88);
       b.homeRuns += 1;
       b.hits += 1;
       b.bestFt = Math.max(b.bestFt, dist);
       b.lastExitMph = exitMph;
       b.lastDistFt = dist;
+      b.lastImpactPower = impactPower;
+      b.lastTimingLabel = err <= 0.055 ? 'GREAT TIMING!' : signedDelta > 0 ? 'PULLED HR!' : 'OPPOSITE FIELD!';
       b.pitchResults[this.pitchInTurn] = 'hr';
-      this.addScore(playerId, 85 * mult);
+      const pts = err <= 0.055 ? 95 * mult : 85 * mult;
+      this.addScore(playerId, pts);
       b.lastCallout = `HOME RUN! ${dist}ft`;
       b.ballFlight = {
         active: true,
-        x: 0.5,
-        y: 0.78,
+        t: 0,
+        duration: 1.38,
+        startX: contactX,
+        sprayX,
+        depth: 0,
+        maxDepth: clamp(1.03 + (dist - 350) / 360, 1.03, 1.28),
+        height: 0.08,
+        peakHeight: 0.78,
+        x: contactX,
+        y: contactY,
         z: 0.08,
-        vx: sprayX * 0.65,
+        vx: sprayX * 0.62,
         vy: -(0.78 + rawPower * 0.2),
         vz: 0.72 + rawPower * 0.25,
         isHr: true,
+        isFoul: false,
         distFt: dist,
         exitMph,
+        impactPower,
       };
-      this.fireworksTimer = 1.3;
+      this.fireworksTimer = 1.5;
       this.emitSound('smash');
-      this.hudMessage = `${this.playerMap.get(playerId)?.name} launches a ${dist}ft HOME RUN! (${exitMph} MPH)`;
-      this.enterResultPhase(1.15);
+      this.emitImpact({
+        playerId,
+        power: impactPower,
+        x: contactX,
+        y: contactY,
+        kind: 'homerun',
+        freezeMs: Math.round(68 + rawPower * 28),
+        shakePx: Math.round(16 + rawPower * 10),
+        label: `HOME RUN! ${exitMph} MPH`,
+      });
+      this.hudMessage = `${batterName} launches a ${dist}ft HOME RUN! (${exitMph} MPH)`;
+      this.enterResultPhase(1.42);
     } else if (err <= 0.22) {
-      const dist = Math.round(185 + rawPower * 135 + randRange(-12, 12));
-      const exitMph = Math.round(76 + rawPower * 18);
+      // CHECK-SWING AT SWEET SPOT OR OFF-CENTER BARREL -> CRISP LINE DRIVE / DOUBLE!
+      const isCheckSwing = err <= 0.12;
+      const dist = Math.round(
+        isCheckSwing
+          ? 165 + rawPower * 180 + timingQuality * 18 + randRange(-8, 10)
+          : 145 + rawPower * 160 + timingQuality * 32 + randRange(-10, 10)
+      );
+      const exitMph = Math.round(62 + rawPower * 32 + timingQuality * 11);
+      const impactPower = clamp(0.24 + rawPower * 0.36 + timingQuality * 0.1, 0.24, 0.62);
       b.hits += 1;
       b.bestFt = Math.max(b.bestFt, dist);
       b.lastExitMph = exitMph;
       b.lastDistFt = dist;
+      b.lastImpactPower = impactPower;
+      b.lastTimingLabel = isCheckSwing ? 'SOFT SWING' : signedDelta > 0 ? 'A BIT EARLY' : 'A BIT LATE';
       b.pitchResults[this.pitchInTurn] = 'hit';
-      this.addScore(playerId, 40 * mult);
-      b.lastCallout = dist >= 270 ? `DEEP DOUBLE! ${dist}ft` : `BASE HIT! ${dist}ft`;
+      const pts = isCheckSwing ? (err <= 0.055 ? 50 * mult : 45 * mult) : 40 * mult;
+      this.addScore(playerId, pts);
+      b.lastCallout = dist >= 275 ? `DEEP DOUBLE! ${dist}ft` : isCheckSwing ? `LINE DRIVE! ${dist}ft` : `BASE HIT! ${dist}ft`;
       b.ballFlight = {
         active: true,
-        x: 0.5,
-        y: 0.78,
+        t: 0,
+        duration: 1.05,
+        startX: contactX,
+        sprayX,
+        depth: 0,
+        maxDepth: clamp(dist / 375, 0.38, 0.92),
+        height: 0.06,
+        peakHeight: 0.3 + rawPower * 0.2,
+        x: contactX,
+        y: contactY,
         z: 0.06,
-        vx: sprayX * 0.75,
+        vx: sprayX * 0.72,
         vy: -(0.52 + rawPower * 0.16),
         vz: 0.45 + rawPower * 0.18,
         isHr: false,
+        isFoul: false,
         distFt: dist,
         exitMph,
+        impactPower,
       };
       this.emitSound('hit');
-      this.hudMessage = `${this.playerMap.get(playerId)?.name} rips a ${dist}ft line drive!`;
-      this.enterResultPhase(1.0);
+      this.emitImpact({
+        playerId,
+        power: impactPower,
+        x: contactX,
+        y: contactY,
+        kind: 'bat_hit',
+        freezeMs: Math.round(22 + impactPower * 34),
+        shakePx: Math.round(5 + impactPower * 14),
+        label: isCheckSwing ? `CHECK SWING · ${exitMph} MPH` : `${dist} FT · ${exitMph} MPH`,
+      });
+      this.hudMessage = `${batterName} rips a ${dist}ft line drive! (${exitMph} MPH)`;
+      this.enterResultPhase(1.08);
+    } else if (err <= 0.265) {
+      // GRAZING EDGE CONTACT -> SHARP FOUL BALL DOWN THE LINE!
+      const foulSide = (signedDelta > 0 ? -1 : 1) * handSign;
+      const exitMph = Math.round(56 + rawPower * 24);
+      const impactPower = clamp(0.18 + rawPower * 0.2, 0.18, 0.38);
+      b.lastExitMph = exitMph;
+      b.lastDistFt = 0;
+      b.lastImpactPower = impactPower;
+      b.lastTimingLabel = signedDelta > 0 ? 'WAY EARLY' : 'WAY LATE';
+      b.lastCallout = foulSide < 0 ? 'FOUL LEFT!' : 'FOUL RIGHT!';
+      b.pitchResults[this.pitchInTurn] = 'miss';
+      b.ballFlight = {
+        active: true,
+        t: 0,
+        duration: 0.85,
+        startX: contactX,
+        sprayX: foulSide * 1.25,
+        depth: 0,
+        maxDepth: 0.65,
+        height: 0.06,
+        peakHeight: 0.36,
+        x: contactX,
+        y: contactY,
+        z: 0.06,
+        vx: foulSide * 0.95,
+        vy: -0.45,
+        vz: 0.4,
+        isHr: false,
+        isFoul: true,
+        distFt: 0,
+        exitMph,
+        impactPower,
+      };
+      this.emitSound('hit', 1.28);
+      this.emitImpact({
+        playerId,
+        power: impactPower,
+        x: contactX,
+        y: contactY,
+        kind: 'foul',
+        freezeMs: 22,
+        shakePx: Math.round(5 + rawPower * 5),
+        label: 'FOUL BALL!',
+      });
+      this.hudMessage = `${batterName} slices a ${b.lastCallout}`;
+      this.enterResultPhase(0.9);
     } else {
       b.lastCallout = seenZ > SWEET_Z ? 'EARLY SWING!' : 'LATE SWING!';
+      b.lastTimingLabel = seenZ > SWEET_Z ? 'TOO EARLY' : 'TOO LATE';
       b.pitchResults[this.pitchInTurn] = 'miss';
       this.emitSound('wrong');
-      this.hudMessage = `${this.playerMap.get(playerId)?.name}: ${b.lastCallout}`;
+      this.hudMessage = `${batterName}: ${b.lastCallout}`;
     }
     this.playerStatus[playerId] = b.lastCallout;
   }
@@ -400,13 +565,24 @@ export class HomeRunGame extends BaseGame {
 
     for (const b of Object.values(this.batters)) {
       if (b.swingAnim > 0) b.swingAnim = Math.max(0, b.swingAnim - dt);
-      if (b.ballFlight.active) {
-        b.ballFlight.x += b.ballFlight.vx * dt;
-        b.ballFlight.y += b.ballFlight.vy * dt;
-        b.ballFlight.vz -= 1.05 * dt;
-        b.ballFlight.z = Math.max(0, b.ballFlight.z + b.ballFlight.vz * dt);
-        if (b.ballFlight.y < -0.15 || b.ballFlight.x < -0.15 || b.ballFlight.x > 1.15 || b.ballFlight.z <= 0) {
-          b.ballFlight.active = false;
+      const bf = b.ballFlight;
+      if (bf.active) {
+        bf.t += dt / Math.max(0.25, bf.duration);
+        const clampedT = clamp(bf.t, 0, 1);
+        bf.depth = bf.maxDepth * Math.pow(clampedT, 0.84);
+        if (bf.t <= 1) {
+          bf.height = Math.max(0, Math.sin(Math.pow(clampedT, 0.88) * Math.PI) * bf.peakHeight);
+        } else if (!bf.isHr && !bf.isFoul) {
+          // Crisp single outfield bounce after landing on the grass
+          const hop = (bf.t - 1) / 0.24;
+          bf.depth = bf.maxDepth + hop * 0.08;
+          bf.height = Math.max(0, Math.sin(Math.min(1, hop) * Math.PI) * 0.09);
+        }
+        bf.x = bf.startX + bf.sprayX * bf.depth * 0.48;
+        bf.y = 0.72 - bf.depth * 0.42 - bf.height * 0.36;
+        bf.z = bf.height;
+        if (bf.t >= (bf.isHr ? 1.12 : 1.24)) {
+          bf.active = false;
         }
       }
     }
@@ -557,16 +733,27 @@ export class HomeRunGame extends BaseGame {
           pitchesFaced: b.pitchesFaced,
           pitchResults: b.pitchResults,
           lastCallout: b.lastCallout,
+          lastTimingLabel: b.lastTimingLabel,
           lastExitMph: b.lastExitMph,
           lastDistFt: b.lastDistFt,
+          lastImpactPower: Number(b.lastImpactPower.toFixed(2)),
           ballFlight: b.ballFlight.active
             ? {
+                t: Number(clamp(b.ballFlight.t, 0, 1.25).toFixed(3)),
+                startX: Number(b.ballFlight.startX.toFixed(3)),
+                sprayX: Number(b.ballFlight.sprayX.toFixed(3)),
+                depth: Number(b.ballFlight.depth.toFixed(3)),
+                maxDepth: Number(b.ballFlight.maxDepth.toFixed(3)),
+                height: Number(b.ballFlight.height.toFixed(3)),
+                peakHeight: Number(b.ballFlight.peakHeight.toFixed(3)),
                 x: Number(b.ballFlight.x.toFixed(3)),
                 y: Number(b.ballFlight.y.toFixed(3)),
                 z: Number(b.ballFlight.z.toFixed(3)),
                 isHr: b.ballFlight.isHr,
+                isFoul: b.ballFlight.isFoul,
                 distFt: b.ballFlight.distFt,
                 exitMph: b.ballFlight.exitMph,
+                impactPower: Number(b.ballFlight.impactPower.toFixed(2)),
               }
             : null,
         };
