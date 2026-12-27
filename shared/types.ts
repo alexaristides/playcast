@@ -42,7 +42,7 @@ export type ControllerLayout =
 
 export type PartyTheme = 'christmas' | 'wii' | 'neon';
 
-export type PartyModeType = 'quickplay' | 'board' | 'cup' | 'shuffle';
+export type PartyModeType = 'quickplay' | 'board' | 'cup' | 'shuffle' | 'practice';
 
 export type RoomPhase =
   | 'lobby'

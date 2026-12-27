@@ -312,6 +312,32 @@ async function run() {
       await pPage.getByTestId('join-submit-btn').click();
       await pPage.getByText("You're In!").waitFor({ state: 'visible', timeout: 8000 });
       phonePages.push(pPage);
+
+      // Right after Phone 1 joins ALONE, verify 1-Player Solo Practice Mode works end-to-end!
+      if (i === 0) {
+        await tvPage.getByText('Solo Practice Ready!').waitFor({ state: 'visible', timeout: 6000 });
+        await tvPage.getByTestId('practice-tab-btn').click();
+        await tvPage.waitForTimeout(150);
+        await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '00d-tv-practice-lounge.png') });
+
+        // Launch Tennis Practice straight from Phone 1's Practice tab while solo!
+        await pPage.getByTestId('phone-practice-tab').click();
+        await pPage.waitForTimeout(100);
+        await pPage.screenshot({ path: path.join(ARTIFACT_DIR, '00e-phone-practice-tab.png') });
+        await pPage.getByTestId('phone-practice-tennis').click();
+
+        await tvPage.getByTestId('practice-hud-badge').waitFor({ state: 'visible', timeout: 6000 });
+        await tvPage.getByTestId('restart-practice-btn').waitFor({ state: 'visible', timeout: 6000 });
+        await tvPage.waitForTimeout(450);
+        await tvPage.screenshot({ path: path.join(ARTIFACT_DIR, '00f-tv-solo-practice-tennis.png') });
+        await pPage.getByTestId('phone-restart-practice-btn').click();
+        await tvPage.waitForTimeout(200);
+        await tvPage.locator('button[title="Exit to Lobby"]').click();
+        await tvPage.getByText('Players (1/8)').waitFor({ state: 'visible', timeout: 6000 });
+        await tvPage.getByRole('button', { name: /Christmas & Party Modes/ }).click();
+        await pPage.getByRole('button', { name: 'Toys' }).click();
+        console.log('🎯 1-Player Solo Practice Mode (Auto Coach + Restart + Clean Exit) verified in real Chrome!');
+      }
     }
 
     await tvPage.getByText('Players (8/8)').waitFor({ state: 'visible', timeout: 8000 });

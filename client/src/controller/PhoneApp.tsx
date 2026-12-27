@@ -10,7 +10,7 @@ import type {
   PlayerProfile,
   RoomSnapshot,
 } from '@shared/types';
-import { Crown, Dice5, Gamepad2, Home, Rocket, RotateCcw, Smartphone, Sparkles, Wifi, WifiOff } from 'lucide-react';
+import { Crown, Dice5, Gamepad2, Home, Rocket, RotateCcw, Smartphone, Sparkles, Target, Wifi, WifiOff } from 'lucide-react';
 import {
   BrandCrest,
   CupEmblemSvg,
@@ -81,7 +81,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [gameSnap, setGameSnap] = useState<GameSnapshot | null>(null);
   const [joinError, setJoinError] = useState('');
   const [joining, setJoining] = useState(false);
-  const [vipPanel, setVipPanel] = useState<'toys' | 'remote'>('toys');
+  const [vipPanel, setVipPanel] = useState<'toys' | 'remote' | 'practice'>('toys');
   const [showMotionLab, setShowMotionLab] = useState(false);
   const [scorePop, setScorePop] = useState<string>('');
   const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
@@ -493,6 +493,18 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               {scorePop}
             </span>
           )}
+          {room.mode === 'practice' && (room.phase === 'playing' || room.phase === 'game_intro') && joinedPlayer.isVip && (
+            <button
+              type="button"
+              data-testid="phone-restart-practice-btn"
+              onClick={() => sendControl('control:restart_practice')}
+              className="tactile-btn px-2 py-1 rounded-xl bg-emerald-500/30 border border-emerald-300/60 text-[11px] font-black text-emerald-200 flex items-center gap-1"
+              title="Restart Practice Drill"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="motion-lab-btn"
@@ -535,10 +547,20 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
       {room.phase === 'lobby' && (
         <div className="flex-1 flex flex-col p-4 gap-3 overflow-y-auto">
           {joinedPlayer.isVip && (
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/30 border border-white/12">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/30 border border-white/12">
+              <button
+                data-testid="phone-practice-tab"
+                onClick={() => setVipPanel('practice')}
+                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition ${
+                  vipPanel === 'practice' ? 'btn-3d-emerald !transform-none !shadow' : 'opacity-85'
+                }`}
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>Practice</span>
+              </button>
               <button
                 onClick={() => setVipPanel('remote')}
-                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition ${
                   vipPanel === 'remote' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-85'
                 }`}
               >
@@ -547,12 +569,12 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               </button>
               <button
                 onClick={() => setVipPanel('toys')}
-                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
-                  vipPanel === 'toys' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-80'
+                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1 transition ${
+                  vipPanel === 'toys' ? 'btn-3d-gold !transform-none !shadow' : 'opacity-85'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Lobby Toys</span>
+                <span>Toys</span>
               </button>
             </div>
           )}
@@ -572,9 +594,19 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 <h2 className="font-arcade text-2xl game-stroke-sm">You&apos;re In!</h2>
                 <p className="text-xs opacity-90 mt-1 leading-relaxed font-semibold">
                   {joinedPlayer.isVip
-                    ? 'You are VIP — switch to VIP Remote above to launch games from anywhere in the room!'
+                    ? 'Tap Practice above to warm up solo anytime, or VIP Remote when everyone has joined!'
                     : 'Look at the shared screen — waiting for the host to start!'}
                 </p>
+                {joinedPlayer.isVip && (
+                  <button
+                    type="button"
+                    onClick={() => setVipPanel('practice')}
+                    className="tactile-btn btn-3d-emerald w-full mt-3 py-2.5 px-4 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-1.5"
+                  >
+                    <Target className="w-4 h-4" />
+                    <span>Practice Any Game Solo (1–8P)</span>
+                  </button>
+                )}
               </div>
 
               <div>
@@ -603,6 +635,38 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {joinedPlayer.isVip && vipPanel === 'practice' && (
+            <div className="space-y-3 pb-6">
+              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-600/80 to-teal-700/80 border-2 border-emerald-300/60">
+                <div className="font-display font-bold text-base flex items-center gap-1.5">
+                  <Target className="w-4 h-4 text-amber-300" />
+                  <span>Solo &amp; Warm-Up Practice</span>
+                </div>
+                <p className="text-[11px] font-bold text-emerald-50 mt-0.5">
+                  Tap any of the 20 games below for a relaxed 3-minute drill (auto Coach partner if solo!).
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {GAMES.map((g) => (
+                  <button
+                    key={g.id}
+                    data-testid={`phone-practice-${g.id}`}
+                    onClick={() => sendControl('control:start_practice', { gameId: g.id as GameId })}
+                    className="tactile-btn p-2.5 rounded-xl bg-emerald-500/15 border-2 border-emerald-300/35 flex items-center gap-2 text-left"
+                  >
+                    <GameEmblem gameId={g.id} size={28} />
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-xs truncate">{g.title}</div>
+                      <div className="text-[10px] font-bold text-emerald-300">
+                        {g.supportsMotion ? 'Motion Drill' : 'Practice'}
+                      </div>
+                    </div>
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -804,13 +868,13 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               >
                 Continue →
               </button>
-              {room.phase === 'game_results' && room.mode === 'quickplay' && (
+              {room.phase === 'game_results' && (room.mode === 'quickplay' || room.mode === 'practice') && (
                 <button
                   onClick={() => sendControl('control:replay')}
                   className="tactile-btn w-full py-3.5 rounded-2xl bg-white/15 border border-white/20 font-bold flex items-center justify-center gap-2"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Play Again</span>
+                  <span>{room.mode === 'practice' ? 'Practice Again' : 'Play Again'}</span>
                 </button>
               )}
               <button

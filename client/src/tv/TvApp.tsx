@@ -22,11 +22,13 @@ import {
   Monitor,
   Play,
   Rocket,
+  RotateCcw,
   Shuffle,
   Smartphone,
   Snowflake,
   Sparkles,
   Sun,
+  Target,
   Trophy,
   Users,
   Volume2,
@@ -88,7 +90,7 @@ export const TvApp: React.FC = () => {
   const [gameSnap, setGameSnap] = useState<GameSnapshot | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
-  const [lobbyTab, setLobbyTab] = useState<'modes' | 'games'>('modes');
+  const [lobbyTab, setLobbyTab] = useState<'modes' | 'games' | 'practice'>('modes');
   const [errorToast, setErrorToast] = useState<string>('');
   const [reactions, setReactions] = useState<LobbyReactionEvent[]>([]);
   const [showTvGuide, setShowTvGuide] = useState(false);
@@ -534,11 +536,19 @@ export const TvApp: React.FC = () => {
                     className={`text-[11px] font-black px-3 py-1 rounded-full flex items-center gap-1.5 border-2 shadow-sm ${
                       room.players.length >= 2
                         ? 'bg-emerald-400 text-slate-950 border-white'
+                        : room.players.length === 1
+                        ? 'bg-sky-400 text-slate-950 border-white'
                         : 'bg-amber-400/25 text-amber-200 border-amber-300/50'
                     }`}
                   >
-                    {room.players.length >= 2 && <CheckCircle2 className="w-3.5 h-3.5" />}
-                    <span>{room.players.length >= 2 ? 'Ready to Play!' : 'Need 2+ Phones'}</span>
+                    {room.players.length >= 1 && <CheckCircle2 className="w-3.5 h-3.5" />}
+                    <span>
+                      {room.players.length >= 2
+                        ? 'Ready to Play!'
+                        : room.players.length === 1
+                        ? 'Solo Practice Ready!'
+                        : '1P Practice · 2–8P Party'}
+                    </span>
                   </span>
                 </div>
 
@@ -600,6 +610,22 @@ export const TvApp: React.FC = () => {
                         </div>
                       </div>
                     ))}
+
+                    {/* Helpful 1-Player Solo Practice Callout right inside the stage! */}
+                    {room.players.length === 1 && (
+                      <div className="col-span-2 mt-2 rounded-2xl p-3.5 bg-emerald-500/20 border-2 border-emerald-300/60 text-center space-y-2 animate-pop-in">
+                        <div className="font-display font-bold text-sm text-emerald-200">
+                          Want to warm up solo right now?
+                        </div>
+                        <button
+                          onClick={() => setLobbyTab('practice')}
+                          className="tactile-btn btn-3d-emerald w-full py-2.5 px-4 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2"
+                        >
+                          <Target className="w-4 h-4" />
+                          <span>Practice Any Game Solo!</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -638,10 +664,10 @@ export const TvApp: React.FC = () => {
             <div className={`col-span-12 md:col-span-7 lg:col-span-8 rounded-[2rem] p-4 xl:p-5 flex flex-col min-h-0 ${glass}`}>
               {/* Big Chunky Game Mode Tabs */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => setLobbyTab('modes')}
-                    className={`tactile-btn flex items-center gap-2 px-5 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
+                    className={`tactile-btn flex items-center gap-2 px-4 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
                       lobbyTab === 'modes'
                         ? 'btn-3d-primary text-white'
                         : isLight
@@ -654,7 +680,7 @@ export const TvApp: React.FC = () => {
                   </button>
                   <button
                     onClick={() => setLobbyTab('games')}
-                    className={`tactile-btn flex items-center gap-2 px-5 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
+                    className={`tactile-btn flex items-center gap-2 px-4 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
                       lobbyTab === 'games'
                         ? 'btn-3d-sky text-white'
                         : isLight
@@ -664,6 +690,20 @@ export const TvApp: React.FC = () => {
                   >
                     <Gamepad2 className="w-4 h-4" />
                     <span>All 20 Games Library</span>
+                  </button>
+                  <button
+                    data-testid="practice-tab-btn"
+                    onClick={() => setLobbyTab('practice')}
+                    className={`tactile-btn flex items-center gap-2 px-4 py-2.5 rounded-2xl font-display font-bold text-sm transition ${
+                      lobbyTab === 'practice'
+                        ? 'btn-3d-emerald'
+                        : isLight
+                        ? 'bg-emerald-50 border-2 border-emerald-300 text-emerald-900'
+                        : 'bg-emerald-500/20 border-2 border-emerald-300/50 text-emerald-200'
+                    }`}
+                  >
+                    <Target className="w-4 h-4" />
+                    <span>Practice Mode</span>
                   </button>
                 </div>
 
@@ -900,6 +940,70 @@ export const TvApp: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* TAB 3: SOLO & WARM-UP PRACTICE MODE (1–8 PLAYERS, 3-MIN FREE PRACTICE!) */}
+              {lobbyTab === 'practice' && (
+                <div className="flex-1 flex flex-col min-h-0 gap-3">
+                  {/* Practice Training Header Banner */}
+                  <div className="shrink-0 rounded-[1.5rem] p-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white border-2 border-emerald-200/75 shadow-xl flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-black uppercase tracking-wider mb-1">
+                        <Target className="w-3 h-3" />
+                        <span>Solo &amp; Warm-Up Training · 1–8 Players</span>
+                      </div>
+                      <h2 className="font-arcade text-2xl leading-tight game-stroke-sm">
+                        Practice Any Game (Even Solo!)
+                      </h2>
+                      <p className="text-xs text-emerald-50 font-bold mt-0.5">
+                        3-minute relaxed sessions · Auto Practice Coach partner if solo · Instant Restart · Won&apos;t affect Party scores!
+                      </p>
+                    </div>
+                    {room.players.length === 0 && (
+                      <div className="px-3.5 py-2 rounded-xl bg-black/30 border border-white/30 text-xs font-black shrink-0">
+                        Scan the QR code with 1 phone to start!
+                      </div>
+                    )}
+                  </div>
+
+                  {/* All 20 Games Practice Cartridge Grid */}
+                  <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 auto-rows-max gap-3 overflow-y-auto pr-1 flex-1 content-start pb-2">
+                    {GAMES.map((g) => (
+                      <button
+                        key={g.id}
+                        data-testid={`practice-card-${g.id}`}
+                        onClick={() => emitControl('control:start_practice', { gameId: g.id })}
+                        style={{ background: GAME_POSTER_BG[g.id] }}
+                        className="cartridge-card group text-left p-3.5 rounded-[1.5rem] text-white flex flex-col justify-between gap-2 min-h-[158px] overflow-hidden"
+                      >
+                        <div className="absolute -top-8 -left-8 w-28 h-28 rounded-full bg-white/20 blur-xl pointer-events-none" />
+                        <div className="relative z-10 flex items-start justify-between gap-2">
+                          <div className="w-13 h-13 p-1 rounded-2xl bg-black/25 border-2 border-white/45 flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                            <GameEmblem gameId={g.id} size={42} />
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-300 text-slate-950 shadow">
+                            <Target className="w-2.5 h-2.5" />
+                            <span>{g.supportsMotion ? 'MOTION DRILL' : '1–8P DRILL'}</span>
+                          </span>
+                        </div>
+                        <div className="relative z-10">
+                          <div className="font-display font-bold text-base leading-tight game-stroke-sm">
+                            {g.title}
+                          </div>
+                          <div className="text-[11px] text-white/85 font-semibold mt-0.5 line-clamp-2 leading-snug">
+                            {g.controlsSummary}
+                          </div>
+                        </div>
+                        <div className="relative z-10 flex items-center justify-between text-[11px] font-black pt-2 border-t border-white/25">
+                          <span className="text-emerald-200">3-Min Practice</span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-300 text-slate-950 shadow">
+                            <Play className="w-2.5 h-2.5 fill-current" /> Practice
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -984,9 +1088,19 @@ export const TvApp: React.FC = () => {
                 <GameEmblem gameId={gameSnap.gameId} size={34} />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display font-bold text-xl leading-none truncate game-stroke-sm">
-                  {GAME_MAP[gameSnap.gameId]?.title}
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display font-bold text-xl leading-none truncate game-stroke-sm">
+                    {GAME_MAP[gameSnap.gameId]?.title}
+                  </h2>
+                  {room.mode === 'practice' && (
+                    <span
+                      data-testid="practice-hud-badge"
+                      className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow shrink-0"
+                    >
+                      Practice Mode
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs font-bold opacity-85 mt-0.5 truncate">{gameSnap.hudMessage}</p>
               </div>
             </div>
@@ -1015,6 +1129,17 @@ export const TvApp: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              {room.mode === 'practice' && (
+                <button
+                  data-testid="restart-practice-btn"
+                  onClick={() => emitControl('control:restart_practice')}
+                  className="tactile-btn btn-3d-emerald px-3.5 py-2 rounded-2xl font-display font-bold text-xs flex items-center gap-1.5"
+                  title="Restart Practice Drill"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Restart</span>
+                </button>
+              )}
               <div
                 className={`px-4 py-1.5 rounded-2xl font-display font-bold text-xl flex items-center gap-1.5 shadow-lg ${
                   gameSnap.remaining <= 10

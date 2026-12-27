@@ -163,10 +163,28 @@ export function handleClientEvent(
     case 'control:start_game': {
       const room = getAuthorizedRoom();
       if (!room) {
-        cb.ack({ ok: false, error: 'Only TV or VIP can start games' });
+        cb.ack({ ok: false, error: 'Only host screen or VIP can start games' });
         return;
       }
       cb.ack(room.startQuickGame(payload.gameId as GameId));
+      break;
+    }
+    case 'control:start_practice': {
+      const room = getAuthorizedRoom();
+      if (!room) {
+        cb.ack({ ok: false, error: 'Only host screen or VIP can start Practice Mode' });
+        return;
+      }
+      cb.ack(room.startPracticeGame(payload.gameId as GameId));
+      break;
+    }
+    case 'control:restart_practice': {
+      const room = getAuthorizedRoom();
+      if (!room) {
+        cb.ack({ ok: false, error: 'Only host screen or VIP can restart Practice Mode' });
+        return;
+      }
+      cb.ack(room.restartPractice());
       break;
     }
     case 'control:start_board': {

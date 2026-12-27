@@ -60,6 +60,8 @@ class PartyRoom {
   private lastTickAt = Date.now();
   private introDurationOverride?: number;
   private gameDurationOverride?: number;
+  private practiceCoachId: string | null = null;
+  private lastPracticeGameId: GameId | null = null;
 
   constructor(
     code: string,
@@ -327,13 +329,48 @@ class PartyRoom {
     if (this.players.length < MIN_PLAYERS) {
       return {
         ok: false,
-        error: `Need at least ${MIN_PLAYERS} players to start (add a friend or tap "+ Bot"!).`,
+        error: `Need ${MIN_PLAYERS}+ players for Party Matches — or open Practice Mode to play solo!`,
       };
     }
     return { ok: true };
   }
 
+  private cleanupPracticeCoach(): void {
+    if (!this.practiceCoachId) return;
+    const idx = this.players.findIndex((p) => p.id === this.practiceCoachId);
+    if (idx >= 0) this.players.splice(idx, 1);
+    this.practiceCoachId = null;
+  }
+
+  private ensurePracticeCoachIfSolo(): void {
+    if (this.players.length >= 2) return;
+    const usedColors = new Set(this.players.map((p) => p.color));
+    const color =
+      PLAYER_COLORS.find((c) => !usedColors.has(c.hex)) ?? PLAYER_COLORS[1 % PLAYER_COLORS.length];
+    const id = `coach_${randomHex(3)}`;
+    this.practiceCoachId = id;
+    this.players.push({
+      id,
+      socketId: null,
+      token: '',
+      name: 'Practice Coach',
+      avatarId: 'robot',
+      hatId: 'halo',
+      color: color.hex,
+      colorLight: color.light,
+      colorDark: color.dark,
+      connected: true,
+      isVip: false,
+      isBot: true,
+      ready: true,
+      sessionScore: 0,
+      wins: 0,
+      joinedAt: Date.now(),
+    });
+  }
+
   public startQuickGame(gameId: GameId): { ok: boolean; error?: string } {
+    this.cleanupPracticeCoach();
     const check = this.canStart();
     if (!check.ok) return check;
     if (!GAME_MAP[gameId]) return { ok: false, error: `Unknown game: ${gameId}` };
@@ -347,7 +384,39 @@ class PartyRoom {
     return { ok: true };
   }
 
+  public startPracticeGame(gameId: GameId): { ok: boolean; error?: string } {
+    if (!GAME_MAP[gameId]) return { ok: false, error: `Unknown game: ${gameId}` };
+    // Remove any previous temporary coach before checking real roster count
+    this.cleanupPracticeCoach();
+    if (this.players.length < 1) {
+      return {
+        ok: false,
+        error: 'Scan the QR code with at least 1 phone (or tap "+ Bot") to start Practice Mode!',
+      };
+    }
+
+    this.touch();
+    this.mode = 'practice';
+    this.lastPracticeGameId = gameId;
+    this.board = null;
+    this.cup = null;
+    this.modeResults = null;
+    this.ensurePracticeCoachIfSolo();
+    this.launchGame(gameId, {
+      introDuration: this.introDurationOverride ?? 1.2,
+      durationOverride: this.gameDurationOverride ?? 180,
+    });
+    return { ok: true };
+  }
+
+  public restartPractice(): { ok: boolean; error?: string } {
+    const gid = this.activeGame?.id ?? this.lastPracticeGameId ?? this.lastGameResults?.gameId;
+    if (!gid) return { ok: false, error: 'No active practice game' };
+    return this.startPracticeGame(gid);
+  }
+
   public startBoardMode(maxTurns = 5): { ok: boolean; error?: string } {
+    this.cleanupPracticeCoach();
     const check = this.canStart();
     if (!check.ok) return check;
 
@@ -365,6 +434,7 @@ class PartyRoom {
   }
 
   public startCupMode(cupId: string): { ok: boolean; error?: string } {
+    this.cleanupPracticeCoach();
     const check = this.canStart();
     if (!check.ok) return check;
 
@@ -382,6 +452,7 @@ class PartyRoom {
   }
 
   public startShuffleMode(): { ok: boolean; error?: string } {
+    this.cleanupPracticeCoach();
     const check = this.canStart();
     if (!check.ok) return check;
 
@@ -477,6 +548,10 @@ class PartyRoom {
 
   public replayLastGame(): void {
     if (!this.lastGameResults) return;
+    if (this.mode === 'practice') {
+      this.startPracticeGame(this.lastGameResults.gameId);
+      return;
+    }
     this.startQuickGame(this.lastGameResults.gameId);
   }
 
@@ -492,6 +567,7 @@ class PartyRoom {
   public returnToLobby(): void {
     this.touch();
     this.stopLoop();
+    this.cleanupPracticeCoach();
     this.activeGame = null;
     this.board = null;
     this.cup = null;
@@ -501,10 +577,13 @@ class PartyRoom {
     this.emitRoomState();
   }
 
-  private launchGame(gameId: GameId): void {
+  private launchGame(
+    gameId: GameId,
+    overrides?: { introDuration?: number; durationOverride?: number }
+  ): void {
     this.activeGame = createGame(gameId, this.getPublicPlayers(), {
-      introDuration: this.introDurationOverride,
-      durationOverride: this.gameDurationOverride,
+      introDuration: overrides?.introDuration ?? this.introDurationOverride,
+      durationOverride: overrides?.durationOverride ?? this.gameDurationOverride,
     });
     this.activeGame.init();
     this.lastGameResults = null;
@@ -574,12 +653,14 @@ class PartyRoom {
     this.lastGameResults = results;
     this.stopLoop();
 
-    // Update persistent session scores & win counts
-    for (const entry of results.entries) {
-      const p = this.players.find((pl) => pl.id === entry.playerId);
-      if (p) {
-        p.sessionScore += entry.pointsAwarded;
-        if (entry.rank === 1) p.wins += 1;
+    // Update persistent session scores & win counts (skip in Practice Mode!)
+    if (this.mode !== 'practice') {
+      for (const entry of results.entries) {
+        const p = this.players.find((pl) => pl.id === entry.playerId);
+        if (p) {
+          p.sessionScore += entry.pointsAwarded;
+          if (entry.rank === 1) p.wins += 1;
+        }
       }
     }
 

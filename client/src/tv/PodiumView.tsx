@@ -99,6 +99,8 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
   const title = isModeFinal ? modeResults!.title : gameResults?.headline ?? 'Match Results';
   const subtitle = isModeFinal
     ? 'Grand Party Celebration!'
+    : mode === 'practice'
+    ? `${gameResults?.gameTitle ?? ''} · Practice Complete!`
     : `${gameResults?.gameTitle ?? ''} · Complete!`;
 
   const rows = isModeFinal
@@ -279,13 +281,13 @@ export const PodiumView: React.FC<PodiumViewProps> = ({
           {continueLabel}
         </button>
 
-        {!isModeFinal && mode === 'quickplay' && (
+        {!isModeFinal && (mode === 'quickplay' || mode === 'practice') && (
           <button
             onClick={onReplay}
             className="tactile-btn btn-3d-sky px-6 py-4 rounded-2xl font-display font-bold text-lg flex items-center gap-2"
           >
             <RotateCcw className="w-5 h-5" />
-            <span>Play Again</span>
+            <span>{mode === 'practice' ? 'Practice Again' : 'Play Again'}</span>
           </button>
         )}
 

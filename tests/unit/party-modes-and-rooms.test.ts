@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AVATAR_OPTIONS, HAT_OPTIONS, PLAYER_COLORS } from '../../shared/avatars.js';
 import { CUPS } from '../../shared/cups.js';
+import { GAME_IDS } from '../../shared/games.js';
 import type { PlayerProfile } from '../../shared/types.js';
 import { BoardMode } from '../../server/engine/BoardMode.js';
 import { CupMode } from '../../server/engine/CupMode.js';
@@ -173,6 +174,50 @@ describe('Party Modes & RoomManager Edge Cases', () => {
       expect(recon.player.id).toBe(j1.player.id);
     }
     expect(room.players.length).toBe(8);
+
+    rm.shutdown();
+  });
+
+  it('supports 1-Player Solo Practice Mode across ALL 20 games with auto Coach partner, 3-min timer, Restart & clean Coach removal', () => {
+    const rm = new RoomManager('https://fun.geniustechnologies.uk', {
+      onRoomState: () => {},
+      onGameState: () => {},
+      onLobbyReaction: () => {},
+    });
+
+    const room = rm.createRoom('host_solo');
+    // 0 players -> politely blocked
+    expect(room.startPracticeGame('tennis').ok).toBe(false);
+
+    // Join 1 single player
+    const j1 = room.joinPlayer({ socketId: 'solo_p1', name: 'Alex' });
+    expect(j1.ok).toBe(true);
+    expect(room.players.length).toBe(1);
+
+    // Competitive Quick Play still requires 2+ players
+    expect(room.startQuickGame('tennis').ok).toBe(false);
+
+    // Practice Mode launches immediately with 1 player + auto Practice Coach across ALL 20 games!
+    for (const gid of GAME_IDS) {
+      const res = room.startPracticeGame(gid);
+      expect(res.ok).toBe(true);
+      expect(room.mode).toBe('practice');
+      expect(room.players.length).toBe(2);
+      expect(room.players.some((p) => p.name === 'Practice Coach' && p.isBot)).toBe(true);
+      expect(room.activeGame?.getSnapshot().duration).toBe(180);
+    }
+
+    // Restart Practice works mid-session
+    expect(room.restartPractice().ok).toBe(true);
+    expect(room.players.length).toBe(2);
+
+    // Returning to lobby cleans up temporary Practice Coach and keeps stats untouched!
+    room.returnToLobby();
+    expect(room.phase).toBe('lobby');
+    expect(room.players.length).toBe(1);
+    expect(room.players[0].name).toBe('Alex');
+    expect(room.players[0].sessionScore).toBe(0);
+    expect(room.players[0].wins).toBe(0);
 
     rm.shutdown();
   });
