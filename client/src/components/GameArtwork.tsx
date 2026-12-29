@@ -260,6 +260,48 @@ export const GameEmblem: React.FC<{ gameId: GameId; size?: number; className?: s
           <circle cx="25" cy="8" r="1.1" fill="#FFFFFF" opacity="0.8" />
         </svg>
       );
+
+    case 'deadsector':
+      return (
+        <svg viewBox="0 0 64 64" style={s} className={className}>
+          <defs>
+            <radialGradient id="dsCore" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#FCA5A5" />
+              <stop offset="60%" stopColor="#EF4444" />
+              <stop offset="100%" stopColor="#7F1D1D" />
+            </radialGradient>
+          </defs>
+          {/* Outer laser tactical scope ring */}
+          <circle cx="32" cy="32" r="24" fill="#0F172A" fillOpacity="0.55" stroke="#FB7185" strokeWidth="3" />
+          <circle cx="32" cy="32" r="15" fill="none" stroke="#FACC15" strokeWidth="2" strokeDasharray="6 4" />
+          {/* Crosshair ticks */}
+          <line x1="32" y1="4" x2="32" y2="16" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+          <line x1="32" y1="48" x2="32" y2="60" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+          <line x1="4" y1="32" x2="16" y2="32" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+          <line x1="48" y1="32" x2="60" y2="32" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+          {/* Bio-target core */}
+          <circle cx="32" cy="32" r="7.5" fill="url(#dsCore)" stroke="#FEF08A" strokeWidth="2" />
+          <circle cx="32" cy="32" r="2.4" fill="#FFFFFF" />
+        </svg>
+      );
+
+    case 'quackocalypse':
+      return (
+        <svg viewBox="0 0 64 64" style={s} className={className}>
+          {/* Neon chaos burst behind duck */}
+          <circle cx="32" cy="32" r="25" fill="#7E22CE" fillOpacity="0.45" stroke="#FACC15" strokeWidth="2.5" strokeDasharray="7 4" />
+          {/* Mutant Rubber Duck body + head */}
+          <ellipse cx="30" cy="40" rx="16" ry="12" fill="#FACC15" stroke="#FEF08A" strokeWidth="2" />
+          <circle cx="35" cy="24" r="12" fill="#FDE047" stroke="#FEF08A" strokeWidth="2" />
+          {/* Cool neon laser shades */}
+          <rect x="27" y="19" width="17" height="7" rx="3" fill="#0F172A" stroke="#EC4899" strokeWidth="2" />
+          <line x1="44" y1="22.5" x2="60" y2="18" stroke="#22D3EE" strokeWidth="3.5" strokeLinecap="round" />
+          {/* Orange bill */}
+          <path d="M44 26 L56 29 L44 33 Z" fill="#F97316" stroke="#FFEDD5" strokeWidth="1.5" strokeLinejoin="round" />
+          {/* Tiny chaos lightning bolt on wing */}
+          <polygon points="27,34 22,42 28,42 25,49 34,40 28,40" fill="#EC4899" />
+        </svg>
+      );
   }
 };
 

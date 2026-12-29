@@ -196,6 +196,29 @@ class PlaycastAudioEngine {
         }
         break;
       }
+      case 'headshot': {
+        this.noiseBurst(0.055, 2900, 2.2, 0.34, 0, 'bandpass', 0.002);
+        this.tone(1120, 0.08, 'triangle', 0.18, 0.01);
+        this.tone(1560, 0.12, 'sine', 0.16, 0.05);
+        break;
+      }
+      case 'explosion': {
+        this.punch(140, 28, 0.38, 0.56, 0);
+        this.noiseBurst(0.5, 420, 0.8, 0.45, 0, 'lowpass', 0.004);
+        this.noiseBurst(0.24, 1500, 1.2, 0.28, 0.02, 'bandpass', 0.004);
+        break;
+      }
+      case 'damage': {
+        this.punch(120, 42, 0.18, 0.34, 0);
+        this.tone(160, 0.14, 'sawtooth', 0.14, 0);
+        break;
+      }
+      case 'boss_hit': {
+        this.noiseBurst(0.06, 2100, 1.6, 0.36, 0, 'bandpass', 0.002);
+        this.punch(180, 52, 0.16, 0.32, 0);
+        this.tone(880, 0.09, 'triangle', 0.15, 0.02);
+        break;
+      }
     }
   }
 
@@ -268,6 +291,42 @@ class PlaycastAudioEngine {
         this.tone(440, 0.05, 'triangle', 0.12, 0);
         this.tone(560, 0.05, 'triangle', 0.12, 0.06);
         this.tone(720, 0.09, 'triangle', 0.14, 0.12);
+        break;
+      case 'gunshot':
+        this.noiseBurst(0.075, 1950 * p, 1.1, 0.32, 0, 'bandpass', 0.001);
+        this.punch(220 * p, 52, 0.09, 0.26, 0);
+        break;
+      case 'shotgun':
+        this.noiseBurst(0.18, 1050 * p, 0.75, 0.48, 0, 'lowpass', 0.001);
+        this.punch(165, 34, 0.18, 0.45, 0);
+        break;
+      case 'reload':
+        this.noiseBurst(0.035, 3200, 3.0, 0.16, 0, 'bandpass', 0.001);
+        this.tone(620, 0.04, 'square', 0.08, 0.08);
+        this.tone(840, 0.05, 'square', 0.09, 0.16);
+        break;
+      case 'alert':
+        this.tone(920 * p, 0.07, 'sawtooth', 0.11, 0);
+        this.tone(1180 * p, 0.09, 'sawtooth', 0.11, 0.09);
+        break;
+      case 'hurt':
+        this.punch(130, 44, 0.16, 0.32, 0);
+        this.tone(175, 0.15, 'sawtooth', 0.13, 0);
+        break;
+      case 'heal':
+        this.tone(587, 0.1, 'sine', 0.15, 0);
+        this.tone(784, 0.12, 'sine', 0.15, 0.08);
+        this.tone(1174, 0.22, 'sine', 0.16, 0.16);
+        break;
+      case 'clear':
+        [523, 659, 784, 1046].forEach((f, idx) => {
+          this.tone(f, 0.18, 'triangle', 0.17, idx * 0.07);
+        });
+        break;
+      case 'boss_roar':
+        this.punch(110 * p, 32, 0.55, 0.45, 0);
+        this.noiseBurst(0.55, 360 * p, 1.4, 0.28, 0.02, 'bandpass', 0.04);
+        this.tone(95 * p, 0.5, 'sawtooth', 0.18, 0);
         break;
       case 'star':
       case 'win':

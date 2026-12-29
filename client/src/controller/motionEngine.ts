@@ -511,16 +511,57 @@ export class MotionFusionEngine {
     this.poseReady = false;
     this.pendingAlignRad = 0;
     this.alignProfile = null;
+    this.pointerZeroPitchDeg = null;
+    this.smoothPointerX = 0;
+    this.smoothPointerY = 0;
   }
+
+  private pointerZeroPitchDeg: number | null = null;
+  private smoothPointerX = 0;
+  private smoothPointerY = 0;
 
   /**
    * Take the way the player is facing now as the direction of the TV, for the live picture of the
    * phone on the big screen. Call it at moments the player is looking at the phone (a button tap).
    */
   public zeroHeading(): void {
-    this.headingRef = null;
+    this.headingRef = this.poseReady ? forwardFromGrip(this.up) : null;
     this.pendingAlignRad = 0;
     this.alignProfile = null;
+    this.pointerZeroPitchDeg = null;
+    this.smoothPointerX = 0;
+    this.smoothPointerY = 0;
+  }
+
+  /**
+   * Light-gun pointer aim (-0.98..+0.98 horizontally, -0.94..+0.94 vertically) from the phone's 3D
+   * pointing direction in the room. Pointing left/right pans crosshair left/right; pointing up/down
+   * moves crosshair up/down naturally without requiring wrist-roll steering.
+   */
+  public getPointerAim(): { x: number; y: number } | null {
+    const pose = this.getPose();
+    if (!pose) return null;
+    const [rx, uy, fz] = pose.axis;
+    const yawDeg = Math.atan2(rx, Math.max(0.22, fz)) * RAD2DEG;
+    const pitchDeg = Math.asin(clamp(uy, -0.98, 0.98)) * RAD2DEG;
+    if (this.pointerZeroPitchDeg === null) {
+      this.pointerZeroPitchDeg = pitchDeg;
+    }
+    const relPitchDeg = pitchDeg - this.pointerZeroPitchDeg;
+    const spanYaw = this.sensitivity === 'gentle' ? 32 : this.sensitivity === 'pro' ? 19 : 25;
+    const spanPitch = this.sensitivity === 'gentle' ? 24 : this.sensitivity === 'pro' ? 15 : 19;
+
+    const targetX = clamp(yawDeg / spanYaw, -0.98, 0.98);
+    // Point phone UP (positive relPitchDeg) -> crosshair moves UP (negative Y on screen)
+    const targetY = clamp(-relPitchDeg / spanPitch, -0.94, 0.94);
+
+    // Light smoothing removes micro hand jitter while staying crisp and snappy
+    this.smoothPointerX += (targetX - this.smoothPointerX) * 0.45;
+    this.smoothPointerY += (targetY - this.smoothPointerY) * 0.45;
+    return {
+      x: Number(this.smoothPointerX.toFixed(3)),
+      y: Number(this.smoothPointerY.toFixed(3)),
+    };
   }
 
   /**

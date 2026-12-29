@@ -1,4 +1,4 @@
-import type { GameId } from './types.js';
+import type { CoopGameId, GameId, PartyGameId } from './types.js';
 
 /**
  * Plain "how to play" text shown before every game: on the TV (goal + the rules from `howToPlay`)
@@ -18,7 +18,7 @@ export interface GameInstructions {
   touch: string[];
 }
 
-export const GAME_INSTRUCTIONS: Record<GameId, GameInstructions> = {
+export const GAME_INSTRUCTIONS: Record<PartyGameId, GameInstructions> = {
   bowling: {
     goal: 'Take turns 1 at a time on the full-screen alley and knock down as many pins as you can.',
     hold: 'Hold the phone in your bowling hand, thumb on the screen. Your bowler’s arm copies your swing live on TV.',
@@ -238,3 +238,35 @@ export const GAME_INSTRUCTIONS: Record<GameId, GameInstructions> = {
     ],
   },
 };
+
+export const COOP_INSTRUCTIONS: Record<CoopGameId, GameInstructions> = {
+  deadsector: {
+    goal: 'Clear all 4 outbreak stages and take down the Bio-Tyrant boss before your squad falls.',
+    hold: 'Point the top of your phone at the TV like a light gun. Tap ZERO AIM anytime to re-center.',
+    motion: [
+      'Point your phone at the TV to aim your crosshair. Tap or hold the big trigger pad to shoot.',
+      'Hold COVER / RELOAD when red DANGER rings flash to duck behind cover and refill your mag.',
+      'Shoot glowing crates for Shotgun, SMG, Magnum & Medkits, and red barrels for chain blasts!',
+    ],
+    touch: [
+      'Drag on the aim pad to move your crosshair on the TV. Tap FIRE to shoot (hold for SMG).',
+      'Hold COVER / RELOAD when red DANGER rings flash to dodge attacks and reload your mag.',
+      'Shoot glowing crates for weapons & medkits, and red fuel barrels to clear hordes fast!',
+    ],
+  },
+  quackocalypse: {
+    goal: 'Blast through the cursed 3AM mall, draft wacky mutations every wave & defeat Mega-Toaster 9000!',
+    touch: [
+      'Drag the joystick (or Bluetooth Left Stick) to drift around the haunted aisles.',
+      'Tap or hold FIRE (R2 / A) to unleash Baguettes, Rubber Chickens & Disco Lasers!',
+      'Hit BELLY-FLOP DASH (L2 / B) to dodge chaos, slam weirdos & revive downed friends!',
+    ],
+  },
+};
+
+export function getGameInstructions(gameId: GameId): GameInstructions {
+  if (gameId in COOP_INSTRUCTIONS) {
+    return COOP_INSTRUCTIONS[gameId as CoopGameId];
+  }
+  return GAME_INSTRUCTIONS[gameId as PartyGameId];
+}

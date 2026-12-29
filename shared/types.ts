@@ -1,6 +1,6 @@
-export type GameCategory = 'sports' | 'party' | 'skill' | 'holiday';
+export type GameCategory = 'sports' | 'party' | 'skill' | 'holiday' | 'coop';
 
-export type GameId =
+export type PartyGameId =
   | 'bowling'
   | 'tennis'
   | 'archery'
@@ -21,6 +21,10 @@ export type GameId =
   | 'cookie'
   | 'kart';
 
+export type CoopGameId = 'deadsector' | 'quackocalypse';
+
+export type GameId = PartyGameId | CoopGameId;
+
 export type ControllerLayout =
   | 'bowling'
   | 'tennis'
@@ -37,11 +41,13 @@ export type ControllerLayout =
   | 'steer'
   | 'drop'
   | 'chimney'
-  | 'cookie';
+  | 'cookie'
+  | 'shooter'
+  | 'twin_stick';
 
 export type PartyTheme = 'christmas' | 'wii' | 'neon';
 
-export type PartyModeType = 'quickplay' | 'board' | 'cup' | 'shuffle' | 'practice';
+export type PartyModeType = 'quickplay' | 'board' | 'cup' | 'shuffle' | 'practice' | 'coop';
 
 export type RoomPhase =
   | 'lobby'
@@ -69,6 +75,7 @@ export interface GameDefinition {
   howToPlay: string[];
   actionLabel?: string;
   holidayTag?: boolean;
+  isCoop?: boolean;
 }
 
 export interface AvatarOption {
@@ -249,7 +256,15 @@ export interface GameSoundCue {
     | 'pop'
     | 'win'
     | 'dice'
-    | 'star';
+    | 'star'
+    | 'gunshot'
+    | 'shotgun'
+    | 'reload'
+    | 'alert'
+    | 'hurt'
+    | 'heal'
+    | 'clear'
+    | 'boss_roar';
   pitch?: number;
 }
 
@@ -269,7 +284,11 @@ export interface GameImpactEvent {
     | 'tennis_hit'
     | 'tennis_smash'
     | 'bowl_pins'
-    | 'bowl_strike';
+    | 'bowl_strike'
+    | 'headshot'
+    | 'explosion'
+    | 'damage'
+    | 'boss_hit';
   /** Impact hit-stop freeze duration in ms (0..145) */
   freezeMs: number;
   /** Power-scaled camera shake amplitude in px (4..36) */
@@ -284,6 +303,8 @@ export interface GameSnapshot {
   duration: number;
   remaining: number;
   phase: 'intro' | 'playing' | 'finished';
+  paused?: boolean;
+  pausedBy?: string | null;
   introRemaining: number;
   /** Full length of the how-to-play countdown, for progress bars. */
   introTotal?: number;
@@ -302,6 +323,8 @@ export interface RoomSnapshot {
   theme: PartyTheme;
   phase: RoomPhase;
   mode: PartyModeType;
+  paused?: boolean;
+  pausedBy?: string | null;
   players: PlayerProfile[];
   minPlayers: number;
   maxPlayers: number;
@@ -319,9 +342,37 @@ export interface PlayerInputPacket {
   [key: string]: unknown;
 }
 
+export interface CoopSavePlayerSnapshot {
+  name: string;
+  score: number;
+  hp: number;
+  maxHp: number;
+  kills: number;
+  revives: number;
+  data: Record<string, unknown>;
+}
+
+export interface CoopSaveData {
+  version: 1;
+  gameId: CoopGameId;
+  savedAt: number;
+  loopNum: number;
+  stage: number;
+  encounterIndex: number;
+  continuesLeft: number;
+  elapsed: number;
+  difficulty: 'normal' | 'hardcore';
+  squadScore: number;
+  squadKills: number;
+  bossesDefeated: number;
+  phaseMode: 'combat' | 'upgrade' | 'loop_choice';
+  players: CoopSavePlayerSnapshot[];
+}
+
 export interface ServerNetworkInfo {
   port: number;
   lanIp: string;
   joinBaseUrl: string;
   isHttps: boolean;
 }
+

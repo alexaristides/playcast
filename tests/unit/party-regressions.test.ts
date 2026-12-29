@@ -804,7 +804,7 @@ describe('#14 Shuffle never repeats a game back-to-back across the 20-game bound
 
     // Force the worst case: the next Fisher-Yates shuffle is the identity except that it puts
     // `last` first. (j = i keeps every element; the final swap i = lastIndex -> j = 0.)
-    const lastIdx = GAME_IDS.indexOf(last);
+    const lastIdx = (GAME_IDS as readonly GameId[]).indexOf(last);
     const real = Math.random;
     let call = 0;
     vi.spyOn(Math, 'random').mockImplementation(() => {

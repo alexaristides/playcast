@@ -123,6 +123,8 @@ function realisticInputForGame(gameId: GameId, state: Record<string, unknown>, p
       }
       return null;
     }
+    default:
+      return null;
   }
 }
 

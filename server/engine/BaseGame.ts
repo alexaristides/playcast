@@ -1,6 +1,7 @@
 import { RANK_COINS, RANK_POINTS } from '../../shared/cups.js';
 import { GAME_MAP } from '../../shared/games.js';
 import type {
+  CoopSaveData,
   GameDefinition,
   GameId,
   GameImpactEvent,
@@ -45,13 +46,24 @@ const READY_LEAD_SECONDS = 1.2;
 /** No delay allowance is ever longer than this, whatever a client reports, seconds. */
 export const MAX_INPUT_LAG_SEC = 0.35;
 
+export interface GameCreateOptions {
+  introDuration?: number;
+  durationOverride?: number;
+  startStage?: number;
+  difficulty?: 'normal' | 'hardcore';
+  savedState?: CoopSaveData;
+}
+
 export abstract class BaseGame {
   public readonly id: GameId;
   public readonly definition: GameDefinition;
   protected readonly players: PlayerProfile[];
   protected readonly playerMap: Map<string, PlayerProfile>;
+  protected readonly options: GameCreateOptions;
 
   public phase: 'intro' | 'playing' | 'finished' = 'intro';
+  public paused = false;
+  public pausedBy: string | null = null;
   public elapsed = 0;
   public duration: number;
   public introRemaining: number;
@@ -67,9 +79,10 @@ export abstract class BaseGame {
   private impactSeq = 0;
   private botTimers: Record<string, number> = {};
 
-  constructor(id: GameId, players: PlayerProfile[], options?: { introDuration?: number; durationOverride?: number }) {
+  constructor(id: GameId, players: PlayerProfile[], options?: GameCreateOptions) {
     this.id = id;
     this.definition = GAME_MAP[id];
+    this.options = options ?? {};
     this.players = players.map((p) => ({ ...p }));
     this.playerMap = new Map(this.players.map((p) => [p.id, p]));
     this.duration = options?.durationOverride ?? this.definition.durationSec;
@@ -127,8 +140,23 @@ export abstract class BaseGame {
     this.emitSound('win');
   }
 
+  public setPaused(paused: boolean, pausedBy?: string | null): void {
+    if (this.phase !== 'playing') {
+      this.paused = false;
+      this.pausedBy = null;
+      return;
+    }
+    this.paused = paused;
+    this.pausedBy = paused ? (pausedBy ?? 'Host') : null;
+  }
+
+  public exportSaveData(): CoopSaveData | null {
+    return null;
+  }
+
   public step(rawDt: number): void {
     if (this.phase === 'finished') return;
+    if (this.paused && this.phase === 'playing') return;
     const dt = clamp(rawDt, 0.001, 0.15);
 
     if (this.phase === 'intro') {
@@ -194,7 +222,7 @@ export abstract class BaseGame {
   }
 
   public handleInput(playerId: string, packet: PlayerInputPacket): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.paused) return;
     if (!this.playerMap.has(playerId)) return;
     if (!packet || typeof packet.type !== 'string') return;
     this.onInput(playerId, packet);
@@ -242,6 +270,8 @@ export abstract class BaseGame {
       duration: this.duration,
       remaining: Math.max(0, Number((this.duration - this.elapsed).toFixed(2))),
       phase: this.phase,
+      paused: this.paused,
+      pausedBy: this.pausedBy,
       introRemaining: Math.max(0, Number(this.introRemaining.toFixed(2))),
       introTotal: this.introTotal,
       readyPlayers: this.phase === 'intro' ? [...this.readyIds] : undefined,

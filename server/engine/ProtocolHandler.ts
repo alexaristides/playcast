@@ -115,6 +115,15 @@ export function handleClientEvent(
     return;
   }
 
+  if (event === 'player:select_class') {
+    const ctx = requirePlayer();
+    if (!ctx) return;
+    if (typeof payload.classId === 'string') {
+      ctx.room.handleSelectClass(ctx.player.id, payload.classId);
+    }
+    return;
+  }
+
   if (event === 'game:pose') {
     const room = roomManager.getRoomBySocket(socketId);
     const player = room?.getPlayerBySocket(socketId);
@@ -191,6 +200,37 @@ export function handleClientEvent(
       if (room && typeof payload.playerId === 'string') room.kickPlayer(payload.playerId);
       break;
     }
+    case 'control:add_local_player': {
+      const room = getAuthorizedRoom();
+      if (!room) {
+        ack({ ok: false, error: 'Unauthorized' });
+        return;
+      }
+      const label = typeof payload.name === 'string' ? payload.name : undefined;
+      ack(room.addLocalPlayer(label));
+      break;
+    }
+    case 'control:local_input': {
+      const room = roomManager.getRoomBySocket(socketId);
+      if (room && room.hostSocketIds.has(socketId) && typeof payload.playerId === 'string' && payload.packet && typeof payload.packet === 'object') {
+        room.handleGameInput(payload.playerId, payload.packet as PlayerInputPacket);
+      }
+      return;
+    }
+    case 'control:local_ready': {
+      const room = roomManager.getRoomBySocket(socketId);
+      if (room && room.hostSocketIds.has(socketId) && typeof payload.playerId === 'string') {
+        room.handlePlayerReady(payload.playerId);
+      }
+      return;
+    }
+    case 'control:local_select_class': {
+      const room = roomManager.getRoomBySocket(socketId);
+      if (room && room.hostSocketIds.has(socketId) && typeof payload.playerId === 'string' && typeof payload.classId === 'string') {
+        room.handleSelectClass(payload.playerId, payload.classId);
+      }
+      return;
+    }
     case 'control:start_game': {
       const room = getAuthorizedRoom();
       if (!room) {
@@ -207,6 +247,87 @@ export function handleClientEvent(
         return;
       }
       ack(room.startPracticeGame(payload.gameId as GameId));
+      break;
+    }
+    case 'control:start_coop': {
+      const room = getAuthorizedRoom();
+      if (!room) {
+        ack({ ok: false, error: 'Only TV or VIP can start Co-Op games' });
+        return;
+      }
+      const startStage = typeof payload.startStage === 'number' ? payload.startStage : undefined;
+      const difficulty = payload.difficulty === 'hardcore' ? 'hardcore' : 'normal';
+      const savedState =
+        payload.savedState && typeof payload.savedState === 'object'
+          ? (payload.savedState as import('../../shared/types.js').CoopSaveData)
+          : undefined;
+      ack(room.startCoopGame(payload.gameId as GameId, { startStage, difficulty, savedState }));
+      break;
+    }
+    case 'control:save_coop': {
+      const room = roomManager.getRoomBySocket(socketId);
+      if (!room) {
+        ack({ ok: false, error: 'No active room' });
+        return;
+      }
+      const isHost = room.hostSocketIds.has(socketId);
+      const player = room.getPlayerBySocket(socketId);
+      if (!isHost && !player) {
+        ack({ ok: false, error: 'Unauthorized' });
+        return;
+      }
+      ack(room.exportCoopSave());
+      break;
+    }
+    case 'control:coop_action': {
+      const room = getAuthorizedRoom();
+      if (!room) {
+        ack({ ok: false, error: 'Only TV or VIP can trigger Co-Op actions' });
+        return;
+      }
+      const action = typeof payload.action === 'string' ? payload.action : '';
+      ack({ ok: room.handleCoopAction(action) });
+      break;
+    }
+    case 'control:toggle_pause': {
+      const room = roomManager.getRoomBySocket(socketId);
+      if (!room) {
+        ack({ ok: false, error: 'No active room' });
+        return;
+      }
+      const isHost = room.hostSocketIds.has(socketId);
+      const player = room.getPlayerBySocket(socketId);
+      if (!isHost && !player) {
+        ack({ ok: false, error: 'Unauthorized' });
+        return;
+      }
+      const actor = isHost ? 'TV Host' : player?.name ?? 'Player';
+      ack({ ok: room.togglePause(actor), paused: room.paused });
+      break;
+    }
+    case 'control:set_paused': {
+      const room = roomManager.getRoomBySocket(socketId);
+      if (!room) {
+        ack({ ok: false, error: 'No active room' });
+        return;
+      }
+      const isHost = room.hostSocketIds.has(socketId);
+      const player = room.getPlayerBySocket(socketId);
+      if (!isHost && !player) {
+        ack({ ok: false, error: 'Unauthorized' });
+        return;
+      }
+      const actor = isHost ? 'TV Host' : player?.name ?? 'Player';
+      ack({ ok: room.setPaused(Boolean(payload.paused), actor), paused: room.paused });
+      break;
+    }
+    case 'control:restart_game': {
+      const room = getAuthorizedRoom();
+      if (!room) {
+        ack({ ok: false, error: 'Only host screen or VIP can restart' });
+        return;
+      }
+      ack(room.restartActiveGame());
       break;
     }
     case 'control:restart_practice': {

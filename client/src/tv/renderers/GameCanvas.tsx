@@ -7,6 +7,8 @@ import { renderBumper, renderCoinRush, renderTugOfWar } from './partyRenderers';
 import { renderFishing, renderMemory, renderReflex, renderRhythm, renderTrivia } from './skillRenderers';
 import { renderChimney, renderCookie, renderGiftStack, renderSleigh, renderSnowball } from './holidayRenderers';
 import { renderKart } from './kartRenderer';
+import { renderDeadSector } from './deadSectorRenderer';
+import { renderQuackocalypse } from './quackocalypseRenderer';
 
 interface GameCanvasProps {
   snapshot: GameSnapshot;
@@ -74,6 +76,8 @@ const RENDERERS: Record<GameSnapshot['gameId'], RendererFn> = {
   chimney: renderChimney,
   cookie: renderCookie,
   kart: renderKart,
+  deadsector: renderDeadSector,
+  quackocalypse: renderQuackocalypse,
 };
 
 const PALETTE_SPARK = ['#FDE047', '#F97316', '#38BDF8', '#F43F5E', '#34D399', '#FFFFFF'];
@@ -115,7 +119,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot, players = [] }
         lastSecBeepRef.current = sec;
         audioEngine.playSfx('tick', 0.95 + (3 - sec) * 0.12);
       }
-    } else if (snapshot.phase === 'playing') {
+    } else if (snapshot.phase === 'playing' && !snapshot.paused) {
       const sec = Math.ceil(snapshot.remaining);
       if (sec > 0 && sec <= 5 && sec !== lastSecBeepRef.current) {
         lastSecBeepRef.current = sec;
@@ -128,8 +132,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot, players = [] }
     if (imp && imp.id !== lastImpactIdRef.current) {
       lastImpactIdRef.current = imp.id;
       const pwr = Math.max(0.15, Math.min(1, imp.power));
-      const isMega = imp.kind === 'moonshot' || imp.kind === 'bowl_strike' || imp.kind === 'tennis_smash';
-      const isHr = isMega || imp.kind === 'homerun';
+      const isMega =
+        imp.kind === 'moonshot' ||
+        imp.kind === 'bowl_strike' ||
+        imp.kind === 'tennis_smash' ||
+        imp.kind === 'explosion';
+      const isHr = isMega || imp.kind === 'homerun' || imp.kind === 'headshot' || imp.kind === 'boss_hit';
 
       // Power-scaled multi-axis camera vibration & punch-in!
       shakeRef.current = Math.min(40, Math.max(shakeRef.current * 0.5, imp.shakePx));
@@ -143,7 +151,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot, players = [] }
 
       // Bright impact screen flash scaled by swing force
       const accentColor =
-        imp.kind === 'moonshot' || imp.kind === 'homerun' || imp.kind === 'bowl_strike' || imp.kind === 'tennis_smash'
+        imp.kind === 'damage'
+          ? '#EF4444'
+          : imp.kind === 'explosion'
+          ? '#F97316'
+          : imp.kind === 'moonshot' ||
+            imp.kind === 'homerun' ||
+            imp.kind === 'bowl_strike' ||
+            imp.kind === 'tennis_smash' ||
+            imp.kind === 'headshot' ||
+            imp.kind === 'boss_hit'
           ? '#FDE047'
           : imp.kind === 'foul'
           ? '#FB923C'
@@ -305,9 +322,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ snapshot, players = [] }
       const w = canvas.width / dpr;
       const h = canvas.height / dpr;
 
-      // Hit-stop freeze holds the moment of contact while camera vibrates hard!
+      // Hit-stop freeze holds the moment of contact while camera vibrates hard; Pause holds frame clean!
       let renderTimeSec = now / 1000;
-      if (freezeSecRef.current > 0) {
+      if (snap.paused) {
+        if (frozenTimeRef.current === 0) frozenTimeRef.current = renderTimeSec;
+        renderTimeSec = frozenTimeRef.current;
+      } else if (freezeSecRef.current > 0) {
         if (frozenTimeRef.current === 0) frozenTimeRef.current = renderTimeSec;
         renderTimeSec = frozenTimeRef.current;
         freezeSecRef.current = Math.max(0, freezeSecRef.current - dt);

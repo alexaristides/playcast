@@ -7,6 +7,7 @@ function randomHex(byteCount: number): string {
 }
 import { GAME_MAP } from '../../shared/games.js';
 import type {
+  CoopSaveData,
   GameId,
   GameResultsPayload,
   GameSnapshot,
@@ -68,6 +69,8 @@ class PartyRoom {
   public phase: RoomPhase = 'lobby';
   public mode: PartyModeType = 'quickplay';
   public muted = false;
+  public paused = false;
+  public pausedBy: string | null = null;
   public players: PlayerInternal[] = [];
   public activeGame: BaseGame | null = null;
   public board: BoardMode | null = null;
@@ -84,6 +87,8 @@ class PartyRoom {
   private gameDurationOverride?: number;
   private practiceCoachId: string | null = null;
   private lastPracticeGameId: GameId | null = null;
+  private lastCoopOptions: { startStage?: number; difficulty?: 'normal' | 'hardcore' } | null = null;
+  private lastAutoSaveKey = '';
   /** When the final podium appeared: a duplicate Continue right after it must not skip the podium. */
   private modeResultsShownAt = 0;
 
@@ -118,6 +123,8 @@ class PartyRoom {
       theme: this.theme,
       phase: this.phase,
       mode: this.mode,
+      paused: this.paused,
+      pausedBy: this.pausedBy,
       players: this.getPublicPlayers(),
       minPlayers: MIN_PLAYERS,
       maxPlayers: MAX_PLAYERS,
@@ -280,6 +287,45 @@ class PartyRoom {
     return { ok: true };
   }
 
+  public addLocalPlayer(label?: string): { ok: true; player: PlayerProfile } | { ok: false; error: string } {
+    if (this.players.length >= MAX_PLAYERS) {
+      return { ok: false, error: `Room already has ${MAX_PLAYERS} players` };
+    }
+    this.touch();
+    const usedColors = new Set(this.players.map((p) => p.color));
+    const color = PLAYER_COLORS.find((c) => !usedColors.has(c.hex)) ?? PLAYER_COLORS[this.players.length % PLAYER_COLORS.length];
+    const avatar = AVATAR_OPTIONS[this.players.length % AVATAR_OPTIONS.length];
+    const hat = HAT_OPTIONS[this.players.length % HAT_OPTIONS.length];
+    const id = `pad_${randomHex(4)}`;
+    const cleanName = sanitizeName(label, `Controller P${this.players.length + 1}`);
+
+    const player: PlayerInternal = {
+      id,
+      socketId: null,
+      token: '',
+      name: cleanName,
+      avatarId: avatar.id,
+      hatId: hat.id,
+      color: color.hex,
+      colorLight: color.light,
+      colorDark: color.dark,
+      connected: true,
+      isVip: false,
+      isBot: false,
+      ready: true,
+      sessionScore: 0,
+      wins: 0,
+      joinedAt: Date.now(),
+    };
+    this.players.push(player);
+    this.ensureVip();
+    this.board?.syncPlayers(this.getPublicPlayers());
+    this.cup?.syncPlayers(this.getPublicPlayers());
+    this.emitRoomState();
+    const { socketId: _s, token: _t, ...pub } = player;
+    return { ok: true, player: pub };
+  }
+
   public removeBot(botId?: string): boolean {
     const idx = botId
       ? this.players.findIndex((p) => p.id === botId && p.isBot)
@@ -324,6 +370,14 @@ class PartyRoom {
 
   private ensureVip(): void {
     const humans = this.players.filter((p) => !p.isBot);
+    const connectedPhoneVip = humans.find((p) => p.isVip && p.connected && p.socketId !== null);
+    if (connectedPhoneVip) return;
+    const anyPhone = humans.find((p) => p.connected && p.socketId !== null);
+    if (anyPhone) {
+      for (const p of this.players) p.isVip = false;
+      anyPhone.isVip = true;
+      return;
+    }
     const connectedVip = humans.find((p) => p.isVip && p.connected);
     if (connectedVip) return;
     for (const p of this.players) p.isVip = false;
@@ -451,6 +505,84 @@ class PartyRoom {
     return this.startPracticeGame(gid);
   }
 
+  public startCoopGame(
+    gameId: GameId,
+    options?: { startStage?: number; difficulty?: 'normal' | 'hardcore'; savedState?: CoopSaveData }
+  ): { ok: boolean; error?: string } {
+    const def = GAME_MAP[gameId];
+    if (!def || !def.isCoop) return { ok: false, error: `Unknown co-op game: ${gameId}` };
+    this.cleanupPracticeCoach();
+
+    if (this.players.length < def.minPlayers) {
+      return {
+        ok: false,
+        error: `Scan the QR code with at least ${def.minPlayers} phone (or tap "+ AI Ally") to launch ${def.title}!`,
+      };
+    }
+    if (this.players.length > def.maxPlayers) {
+      return {
+        ok: false,
+        error: `${def.title} supports 1–${def.maxPlayers} players. Remove extra players or bots to ${def.maxPlayers} or fewer!`,
+      };
+    }
+
+    this.touch();
+    this.mode = 'coop';
+    this.lastCoopOptions = {
+      startStage: options?.startStage ?? options?.savedState?.stage,
+      difficulty: options?.difficulty ?? options?.savedState?.difficulty,
+    };
+    this.lastAutoSaveKey = '';
+    this.board = null;
+    this.cup = null;
+    this.modeResults = null;
+    this.launchGame(gameId, {
+      introDuration: options?.savedState ? 0 : undefined,
+      startStage: options?.startStage,
+      difficulty: options?.difficulty ?? options?.savedState?.difficulty,
+      savedState: options?.savedState,
+    });
+    if (options?.savedState && this.activeGame) {
+      this.activeGame.skipIntro();
+      this.phase = 'playing';
+      this.emitRoomState();
+      this.callbacks.onGameState(this.code, this.activeGame.getSnapshot());
+    }
+    return { ok: true };
+  }
+
+  public exportCoopSave(): { ok: true; save: CoopSaveData } | { ok: false; error: string } {
+    if (this.mode !== 'coop' || !this.activeGame || this.phase !== 'playing') {
+      return { ok: false, error: 'Can only save during an active Co-Op run' };
+    }
+    const save = this.activeGame.exportSaveData();
+    if (!save) {
+      return { ok: false, error: 'Run has already ended — cannot save' };
+    }
+    this.touch();
+    if (this.callbacks.sendTo && this.hostSocketIds.size > 0) {
+      this.callbacks.sendTo(this.hostSocketIds, 'coop:save_data', { save, manual: true });
+    }
+    return { ok: true, save };
+  }
+
+  public restartActiveGame(): { ok: boolean; error?: string } {
+    if (!this.activeGame) return { ok: false, error: 'No active game to restart' };
+    const gid = this.activeGame.id;
+    if (this.mode === 'coop') {
+      return this.startCoopGame(gid, this.lastCoopOptions ?? undefined);
+    }
+    if (this.mode === 'practice') {
+      return this.startPracticeGame(gid);
+    }
+    if (this.mode === 'quickplay') {
+      return this.startQuickGame(gid);
+    }
+    // In board/cup/shuffle, restarting the current minigame cleanly relaunches it
+    this.launchGame(gid);
+    return { ok: true };
+  }
+
   public startBoardMode(maxTurns = 5): { ok: boolean; error?: string } {
     this.cleanupPracticeCoach();
     const check = this.canStart();
@@ -527,9 +659,63 @@ class PartyRoom {
   }
 
   public handleGameInput(playerId: string, packet: PlayerInputPacket): void {
-    if (!this.activeGame || this.phase !== 'playing') return;
+    if (!this.activeGame || this.phase !== 'playing' || this.paused) return;
     this.touch();
     this.activeGame.handleInput(playerId, packet);
+  }
+
+  public setPaused(paused: boolean, actorName?: string): boolean {
+    if (!this.activeGame || this.phase !== 'playing') {
+      if (this.paused) {
+        this.paused = false;
+        this.pausedBy = null;
+        this.emitRoomState();
+      }
+      return false;
+    }
+    this.touch();
+    this.paused = paused;
+    this.pausedBy = paused ? (actorName || 'TV Host') : null;
+    this.activeGame.setPaused(this.paused, this.pausedBy);
+    if (!this.paused) {
+      // Reset tick baseline so resuming never causes a large dt jump
+      this.lastTickAt = Date.now();
+    }
+    this.emitRoomState();
+    this.callbacks.onGameState(this.code, this.activeGame.getSnapshot());
+    return true;
+  }
+
+  public togglePause(actorName?: string): boolean {
+    return this.setPaused(!this.paused, actorName);
+  }
+
+  public handleSelectClass(playerId: string, classId: string): boolean {
+    if (!this.activeGame || this.phase !== 'game_intro') return false;
+    const game = this.activeGame as unknown as { selectClass?: (pid: string, cid: string) => boolean };
+    if (typeof game.selectClass !== 'function') return false;
+    this.touch();
+    const ok = game.selectClass(playerId, classId);
+    if (ok) {
+      this.callbacks.onGameState(this.code, this.activeGame.getSnapshot());
+    }
+    return ok;
+  }
+
+  public handleCoopAction(action: string): boolean {
+    if (!this.activeGame || this.phase !== 'playing' || this.paused) return false;
+    const game = this.activeGame as unknown as { handleCoopAction?: (act: string) => boolean };
+    if (typeof game.handleCoopAction !== 'function') return false;
+    this.touch();
+    const ok = game.handleCoopAction(action);
+    if (ok) {
+      const snap = this.activeGame.getSnapshot();
+      this.callbacks.onGameState(this.code, snap);
+      if (snap.phase === 'finished') {
+        this.handleGameFinished();
+      }
+    }
+    return ok;
   }
 
   /** A phone tapped "Ready" on the how-to-play screen; the game starts early once everyone has. */
@@ -654,11 +840,15 @@ class PartyRoom {
   }
 
   public replayLastGame(): void {
-    // "Play Again" / "Practice Again" only exists on quick-play or practice results. Anywhere else
+    // "Play Again" / "Practice Again" only exists on quick-play, practice, or co-op results. Anywhere else
     // (a stray / late packet during a cup or board) must never silently replace the running mode.
     if (this.phase !== 'game_results' || !this.lastGameResults) return;
     if (this.mode === 'practice') {
       this.startPracticeGame(this.lastGameResults.gameId);
+      return;
+    }
+    if (this.mode === 'coop') {
+      this.startCoopGame(this.lastGameResults.gameId, this.lastCoopOptions ?? undefined);
       return;
     }
     if (this.mode !== 'quickplay') return;
@@ -668,6 +858,8 @@ class PartyRoom {
   public endShuffleToPodium(): void {
     if (!this.cup) return;
     this.activeGame = null;
+    this.paused = false;
+    this.pausedBy = null;
     this.stopLoop();
     this.modeResults = this.cup.buildFinalResults();
     this.modeResultsShownAt = Date.now();
@@ -680,6 +872,8 @@ class PartyRoom {
     this.stopLoop();
     this.cleanupPracticeCoach();
     this.activeGame = null;
+    this.paused = false;
+    this.pausedBy = null;
     this.board = null;
     this.cup = null;
     this.lastGameResults = null;
@@ -690,11 +884,22 @@ class PartyRoom {
 
   private launchGame(
     gameId: GameId,
-    overrides?: { introDuration?: number; durationOverride?: number }
+    overrides?: {
+      introDuration?: number;
+      durationOverride?: number;
+      startStage?: number;
+      difficulty?: 'normal' | 'hardcore';
+      savedState?: CoopSaveData;
+    }
   ): void {
+    this.paused = false;
+    this.pausedBy = null;
     this.activeGame = createGame(gameId, this.getPublicPlayers(), {
       introDuration: overrides?.introDuration ?? this.introDurationOverride,
       durationOverride: overrides?.durationOverride ?? this.gameDurationOverride,
+      startStage: overrides?.startStage,
+      difficulty: overrides?.difficulty,
+      savedState: overrides?.savedState,
     });
     this.activeGame.setLagProvider((playerId) => this.inputLagSec(playerId));
     this.activeGame.init();
@@ -742,6 +947,9 @@ class PartyRoom {
     }
 
     if (this.activeGame && (this.phase === 'game_intro' || this.phase === 'playing')) {
+      if (this.paused && this.phase === 'playing') {
+        return;
+      }
       const prevPhase = this.activeGame.phase;
       this.activeGame.step(dt);
       const snapshot = this.activeGame.getSnapshot();
@@ -753,6 +961,24 @@ class PartyRoom {
 
       this.callbacks.onGameState(this.code, snapshot);
 
+      // Auto-save Co-Op runs on zone transitions, Armory/Mutation drafts, and Loop completions!
+      if (this.mode === 'coop' && snapshot.phase === 'playing' && this.callbacks.sendTo && this.hostSocketIds.size > 0) {
+        const pm = String(snapshot.state.phaseMode ?? '');
+        const lp = Number(snapshot.state.loop ?? 1);
+        const stg = Number(snapshot.state.stage ?? 1);
+        const enc = Number(snapshot.state.encounterIndex ?? stg);
+        if (pm === 'upgrade' || pm === 'loop_choice' || pm === 'combat') {
+          const autoKey = `${snapshot.gameId}:${lp}:${stg}:${enc}:${pm}`;
+          if (autoKey !== this.lastAutoSaveKey) {
+            this.lastAutoSaveKey = autoKey;
+            const save = this.activeGame.exportSaveData();
+            if (save) {
+              this.callbacks.sendTo(this.hostSocketIds, 'coop:save_data', { save, manual: false });
+            }
+          }
+        }
+      }
+
       if (snapshot.phase === 'finished') {
         this.handleGameFinished();
       }
@@ -763,6 +989,8 @@ class PartyRoom {
     if (!this.activeGame) return;
     const results = this.activeGame.getResults();
     this.lastGameResults = results;
+    this.paused = false;
+    this.pausedBy = null;
     this.stopLoop();
 
     // Update persistent session scores & win counts (skip in Practice Mode!)

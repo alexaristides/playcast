@@ -1,4 +1,4 @@
-import type { GameDefinition, GameId } from './types.js';
+import type { CoopGameId, GameDefinition, GameId, PartyGameId } from './types.js';
 
 export const GAMES: GameDefinition[] = [
   // ============================================
@@ -403,15 +403,65 @@ export const GAMES: GameDefinition[] = [
   },
 ];
 
+export const COOP_GAMES: GameDefinition[] = [
+  {
+    id: 'deadsector',
+    title: 'Dead Sector: Crisis',
+    subtitle: '1–4P Split-Screen Light-Gun Bio-Outbreak Campaign',
+    category: 'coop',
+    icon: '🎯',
+    accentColor: '#EF4444',
+    minPlayers: 1,
+    maxPlayers: 4,
+    durationSec: 420,
+    controllerLayout: 'shooter',
+    supportsMotion: true,
+    isCoop: true,
+    motionHint: 'Point your phone at the TV to aim, tap the screen to shoot & hold COVER to dodge & reload!',
+    controlsSummary: 'Point phone at screen to aim, tap to shoot, hold COVER/RELOAD to dodge attacks!',
+    actionLabel: 'FIRE!',
+    howToPlay: [
+      'Fight through 4 escalating bio-outbreak stages — Alley, Mansion, Underground Lab & Helipad Boss!',
+      'Point your phone at the TV to move your laser sight and tap anywhere on the trigger pad to fire.',
+      'Hold COVER/RELOAD when red DANGER rings flash to duck behind cover and reload — shoot crates for Shotgun, SMG & Medkits!',
+    ],
+  },
+  {
+    id: 'quackocalypse',
+    title: 'Quackocalypse: Cursed Mall',
+    subtitle: '1–4P Wacky Bluetooth Controller & Phone Twin-Stick Chaos!',
+    category: 'coop',
+    icon: '🦆',
+    accentColor: '#FACC15',
+    minPlayers: 1,
+    maxPlayers: 4,
+    durationSec: 14400,
+    controllerLayout: 'twin_stick',
+    supportsMotion: false,
+    isCoop: true,
+    controlsSummary: 'Bluetooth Controller (Left Stick move, Right Stick aim, R2/A fire, L2/B Belly-Flop) or Phone Joystick!',
+    actionLabel: 'QUACK BLAST!',
+    howToPlay: [
+      'Survive a cursed 3AM supermarket swarming with Rogue Roombas, Laser Flamingos, Baguette Golems & THE MEGA-TOASTER 9000!',
+      'Play with 1–4 Bluetooth Controllers (press A on any controller in Co-Op Lobby!), Phones, or Keyboard!',
+      'Draft mad wacky mutations every wave — Orbiting Rubber Ducks, Bouncy Cheese Bullets, Mega-Honk Dashes & Endless Loops!',
+    ],
+  },
+];
+
+export const ALL_GAMES: GameDefinition[] = [...GAMES, ...COOP_GAMES];
+
 export const GAME_MAP: Record<GameId, GameDefinition> = Object.fromEntries(
-  GAMES.map((g) => [g.id, g])
+  ALL_GAMES.map((g) => [g.id, g])
 ) as Record<GameId, GameDefinition>;
 
-export const GAME_IDS: GameId[] = GAMES.map((g) => g.id);
+export const GAME_IDS: PartyGameId[] = GAMES.map((g) => g.id as PartyGameId);
+export const COOP_GAME_IDS: CoopGameId[] = COOP_GAMES.map((g) => g.id as CoopGameId);
 
 export const CATEGORY_LABELS: Record<GameDefinition['category'], { label: string; icon: string; desc: string }> = {
   sports: { label: 'Wii Sports Classics', icon: '🏆', desc: 'Swing, aim, and smash like a champion' },
   party: { label: 'Party Chaos', icon: '🎉', desc: 'Mario Party-style couch mayhem' },
   skill: { label: 'Quick Skill & Trivia', icon: '⚡', desc: 'Fast reflexes, rhythm, memory & brainpower' },
   holiday: { label: 'Christmas Specials', icon: '🎄', desc: 'Festive winter hits for holiday nights' },
+  coop: { label: 'Co-Op Campaigns', icon: '🎯', desc: '1–4 player split-screen story & survival action' },
 };

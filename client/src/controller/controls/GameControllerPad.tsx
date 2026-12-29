@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GAME_MAP } from '@shared/games';
-import { GAME_INSTRUCTIONS } from '@shared/instructions';
+import { getGameInstructions } from '@shared/instructions';
 import type { GameSnapshot, PlayerInputPacket, PlayerProfile } from '@shared/types';
-import { Check, Crosshair, Flame, Hand, Music2, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
+import { Check, Crosshair, Flame, Hand, Heart, Music2, RotateCw, Shield, Smartphone, Sparkles, Target, Wind } from 'lucide-react';
 import { GameEmblem } from '../../components/GameArtwork';
 import { getSocket } from '../../lib/socket';
 import { ControlModePill, HowToPlaySteps, type ControlMode } from '../HowToPlay';
@@ -39,6 +39,7 @@ const LAYOUT_TO_PROFILE: Partial<Record<string, SwingProfile>> = {
   tug: 'tug',
   steer: 'generic',
   chimney: 'generic',
+  shooter: 'generic',
 };
 
 const MOTION_FIRST_LAYOUTS = new Set([
@@ -95,6 +96,17 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   const [drawingBow, setDrawingBow] = useState(false);
   const [bowTension, setBowTension] = useState(0);
 
+  // Dead Sector: Crisis light-gun shooter states
+  const [shooterAim, setShooterAim] = useState({ x: 0, y: -0.05 });
+  const shooterAimRef = useRef({ x: 0, y: -0.05 });
+  shooterAimRef.current = shooterAim;
+  const [shooterGyroOn, setShooterGyroOn] = useState(true);
+  const shooterPointerRef = useRef<number | null>(null);
+  const shooterHasPointerGyroRef = useRef(false);
+  const [shooterTriggerHeld, setShooterTriggerHeld] = useState(false);
+  const [shooterCoverHeld, setShooterCoverHeld] = useState(false);
+  const [shooterMuzzleKick, setShooterMuzzleKick] = useState(false);
+
   const [golfAngle, setGolfAngle] = useState(0);
   const [golfPower, setGolfPower] = useState(0.68);
   const golfDirRef = useRef(1);
@@ -115,6 +127,9 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     setHoldingGrip(false);
     setLastSwingFeedback('');
     setReadyTapped(false);
+    setShooterTriggerHeld(false);
+    setShooterCoverHeld(false);
+    shooterHasPointerGyroRef.current = false;
   }, [snapshot.gameId]);
 
   const showSwingFlash = (msg: string) => {
@@ -122,14 +137,21 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     setTimeout(() => setLastSwingFeedback(''), 1100);
   };
 
-  const wantsMotion = isMotionFirst || layout === 'archery';
+  const wantsMotion = isMotionFirst || layout === 'archery' || layout === 'shooter';
   const motionProfile: SwingProfile = LAYOUT_TO_PROFILE[layout] ?? 'generic';
 
   const handleFusedSwing = (res: SwingResult) => {
     // Touch Backup really is touch only: a bump of the phone must not swing, draw or drop anything.
-    if (touchFallbackRef.current) return;
+    if (touchFallbackRef.current && layout !== 'shooter') return;
     // Sensors already run on the how-to-play screen (to know which controls to explain); nothing fires yet.
-    if (snapshot.phase !== 'playing') return;
+    if (snapshot.phase !== 'playing' || snapshot.paused) return;
+    if (layout === 'shooter') {
+      if (shooterGyroOn) {
+        sendInput({ type: 'reload' });
+        showSwingFlash('TACTICAL RELOAD!');
+      }
+      return;
+    }
     if (layout === 'bowling') {
       // STRICT WII B-TRIGGER GRIP GATE: NEVER throw unless the player is actively holding the ball!
       if (!holdingGripRef.current) return;
@@ -188,6 +210,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     enabled: wantsMotion && snapshot.phase !== 'finished',
     profile: motionProfile,
     onSwing: handleFusedSwing,
+    onPointerAim: (aim) => {
+      if (snapshot.phase !== 'playing' || snapshot.paused) return;
+      if (layout === 'shooter' && shooterGyroOn) {
+        shooterHasPointerGyroRef.current = true;
+        setShooterAim(aim);
+        sendInput({ type: 'aim', x: aim.x, y: aim.y });
+      }
+    },
     // Live pose for the TV: the bat / racket / club on the big screen copies this phone in real time.
     // Touch players are drawn with the game's own animation instead (their phone may be on the sofa).
     onPose: (packet) => {
@@ -195,7 +225,7 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
       getSocket().emit('game:pose', { p: packet });
     },
     onTilt: (tilt) => {
-      if (snapshot.phase !== 'playing') return;
+      if (snapshot.phase !== 'playing' || snapshot.paused) return;
       if (layout === 'bowling' && !touchFallback) {
         // Aim freely while NOT holding ball (holding locks your starting lane board just like Wii Bowling!)
         if (!holdingGripRef.current) {
@@ -222,6 +252,11 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
         const ny = Math.max(-0.82, Math.min(0.82, -tilt.aimY * 0.82));
         setArcheryAim({ x: nx, y: ny });
         sendInput({ type: 'aim', x: nx, y: ny, drawing: drawingBow, tension: bowTension });
+      } else if (layout === 'shooter' && shooterGyroOn && !shooterHasPointerGyroRef.current) {
+        const nx = Math.max(-0.95, Math.min(0.95, tilt.steerX * 0.95));
+        const ny = Math.max(-0.88, Math.min(0.88, -tilt.aimY * 0.88));
+        setShooterAim({ x: nx, y: ny });
+        sendInput({ type: 'aim', x: nx, y: ny });
       }
     },
   });
@@ -314,6 +349,34 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     }, 55);
     return () => clearInterval(id);
   }, [layout, drawingBow, touchFallback]);
+
+
+  // Shooter hold-to-fire cadence (especially awesome with full-auto SMG, and comfortable for Pistol/Shotgun!)
+  useEffect(() => {
+    if (layout !== 'shooter' || !shooterTriggerHeld || snapshot.phase !== 'playing' || snapshot.paused) return;
+    const playersList = (snapshot.state.players as Array<Record<string, unknown>>) || [];
+    const me = playersList.find((p) => p.playerId === player.id);
+    const weapon = String(me?.weapon ?? 'pistol');
+    const intervalMs = weapon === 'smg' ? 95 : weapon === 'pistol' ? 190 : 440;
+    const id = setInterval(() => {
+      const a = shooterAimRef.current;
+      sendInput({ type: 'shoot', x: a.x, y: a.y });
+      setShooterMuzzleKick(true);
+      setTimeout(() => setShooterMuzzleKick(false), 70);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [layout, shooterTriggerHeld, snapshot.phase, snapshot.paused, player.id]);
+
+  // Release cover & trigger cleanly if paused or finished
+  useEffect(() => {
+    if (layout === 'shooter' && (snapshot.paused || snapshot.phase !== 'playing')) {
+      setShooterTriggerHeld(false);
+      if (shooterCoverHeld) {
+        setShooterCoverHeld(false);
+        sendInput({ type: 'cover', active: false });
+      }
+    }
+  }, [layout, snapshot.paused, snapshot.phase]);
 
 
   const renderMotionPromptBanner = () => {
@@ -409,8 +472,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
   // INTRO SPLASH ON PHONE
   // ======================================================
   if (snapshot.phase === 'intro') {
-    const info = GAME_INSTRUCTIONS[snapshot.gameId];
-    const usingMotion = wantsMotion && (layout === 'archery' ? archeryGyroOn && motionReady : !touchFallback);
+    const info = getGameInstructions(snapshot.gameId);
+    const usingMotion =
+      wantsMotion &&
+      (layout === 'archery'
+        ? archeryGyroOn && motionReady
+        : layout === 'shooter'
+        ? shooterGyroOn && motionReady
+        : !touchFallback);
     const mode: ControlMode = usingMotion ? 'motion' : 'touch';
     const iAmReady = readyTapped || Boolean(snapshot.readyPlayers?.includes(player.id));
     const secs = Math.max(1, Math.ceil(snapshot.introRemaining));
@@ -418,12 +487,14 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
     const chooseTouch = () => {
       vibrate(10);
       if (layout === 'archery') setArcheryGyroOn(false);
+      else if (layout === 'shooter') setShooterGyroOn(false);
       else setTouchChoice(true);
     };
     const chooseMotion = () => {
       vibrate(10);
       if (motion.status === 'prompt') void motion.requestPermission();
       if (layout === 'archery') setArcheryGyroOn(true);
+      else if (layout === 'shooter') setShooterGyroOn(true);
       else setTouchChoice(null);
     };
 
@@ -489,6 +560,47 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
               <HowToPlaySteps gameId={snapshot.gameId} mode={mode} />
             </div>
           </div>
+
+          {layout === 'shooter' && (
+            <div data-testid="shooter-class-picker" className="rounded-2xl bg-black/35 border border-rose-400/35 p-3 space-y-2">
+              <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                Pick Your Operative Class
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(() => {
+                  const list = (snapshot.state.players as Array<Record<string, unknown>>) || [];
+                  const me = list.find((p) => p.playerId === player.id);
+                  const currentClass = String(me?.classId ?? 'agent');
+                  return [
+                    { id: 'agent', name: 'Agent', perk: 'Fast Reload +15% DMG' },
+                    { id: 'breacher', name: 'Breacher', perk: 'Shotgun + 120 HP' },
+                    { id: 'medic', name: 'Medic', perk: 'SMG + Auto-Shield' },
+                    { id: 'sniper', name: 'Sniper', perk: 'Magnum + Crits' },
+                  ].map((cls) => (
+                    <button
+                      key={cls.id}
+                      type="button"
+                      data-testid={`class-btn-${cls.id}`}
+                      onClick={() => {
+                        vibrate(14);
+                        getSocket().emit('player:select_class', { classId: cls.id });
+                      }}
+                      className={`tactile-btn p-2 rounded-xl border-2 text-left transition ${
+                        currentClass === cls.id
+                          ? 'bg-amber-300 text-slate-950 border-white shadow'
+                          : 'bg-white/8 text-white border-white/15'
+                      }`}
+                    >
+                      <div className="font-display font-black text-xs leading-tight">{cls.name}</div>
+                      <div className={`text-[10px] font-bold ${currentClass === cls.id ? 'text-slate-800' : 'opacity-75'}`}>
+                        {cls.perk}
+                      </div>
+                    </button>
+                  ));
+                })()}
+              </div>
+            </div>
+          )}
 
           {wantsMotion && mode === 'touch' && !(motion.status === 'enabled' && motion.sensorAlive) && (
             <p className="text-[12px] font-semibold opacity-75 leading-snug px-1">
@@ -1181,6 +1293,693 @@ export const GameControllerPad: React.FC<GameControllerPadProps> = ({ player, sn
             ? `RELEASE TO FIRE! (${Math.round(bowTension * 100)}%)`
             : 'HOLD & RELEASE BOWSTRING'}
         </button>
+      </div>
+    );
+  }
+
+  // ======================================================
+  // 3B. DEAD SECTOR: CRISIS — IPHONE LIGHT-GUN, ARMORY & COVER PAD
+  // ======================================================
+  if (layout === 'shooter') {
+    const playersList = (snapshot.state.players as Array<Record<string, unknown>>) || [];
+    const me = playersList.find((p) => p.playerId === player.id);
+    const phaseMode = String(snapshot.state.phaseMode ?? 'combat');
+    const phaseTimer = Number(snapshot.state.phaseTimer ?? 0);
+    const loopNum = Number(snapshot.state.loop ?? 1);
+    const continuesLeft = Number(snapshot.state.continuesLeft ?? 0);
+    const hp = Number(me?.hp ?? 100);
+    const maxHp = Number(me?.maxHp ?? 100);
+    const shields = Number(me?.shields ?? 0);
+    const downed = Boolean(me?.downed);
+    const inCover = Boolean(me?.inCover) || shooterCoverHeld;
+    const targetedByDanger = Boolean(me?.targetedByDanger);
+    const weapon = String(me?.weapon ?? 'pistol');
+    const weaponLabel = String(me?.weaponLabel ?? '9MM PISTOL');
+    const primaryWeapon = me?.primaryWeapon ? String(me.primaryWeapon) : null;
+    const primaryLabel = me?.primaryLabel ? String(me.primaryLabel) : null;
+    const ammo = Number(me?.ammo ?? 12);
+    const maxAmmo = Number(me?.maxAmmo ?? 12);
+    const reloading = Boolean(me?.reloading);
+    const combo = Number(me?.combo ?? 0);
+    const callout = String(me?.lastCallout ?? '');
+    const stageNum = Number(snapshot.state.stage ?? 1);
+    const upgradeChoices = (me?.upgradeChoices as Array<{ id: string; title: string; desc: string; accent: string; tag: string }>) || [];
+    const pickedUpgradeId = me?.pickedUpgradeId ? String(me.pickedUpgradeId) : null;
+    const recentPerks = (me?.recentPerks as string[]) || [];
+    const gyroAiming = shooterGyroOn && motion.status === 'enabled' && motion.sensorAlive;
+
+    // 1. BETWEEN-ROUND ARMORY UPGRADE DRAFT ON PHONE!
+    if (phaseMode === 'upgrade') {
+      return (
+        <div
+          data-testid="phone-armory-screen"
+          className="controller-surface flex-1 flex flex-col p-3.5 gap-3 overflow-y-auto overscroll-contain"
+        >
+          <div className="rounded-2xl glass-dark border-2 border-amber-300/60 p-3 text-center">
+            <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+              Area Clear · Tactical Armory · {Math.max(1, Math.ceil(phaseTimer))}s
+            </div>
+            <h2 className="font-arcade text-2xl game-stroke-sm mt-0.5">
+              {pickedUpgradeId ? 'UPGRADE LOCKED IN!' : 'CHOOSE 1 UPGRADE'}
+            </h2>
+            <p className="text-[11px] font-bold opacity-85 mt-0.5">
+              {pickedUpgradeId ? 'Waiting for squadmates to lock in…' : 'Tap a card below to power up your build!'}
+            </p>
+          </div>
+
+          <div className="flex-1 flex flex-col gap-2.5 justify-center">
+            {upgradeChoices.map((card, idx) => {
+              const isPicked = pickedUpgradeId === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  data-testid={`phone-upgrade-card-${idx}`}
+                  disabled={Boolean(pickedUpgradeId)}
+                  onClick={() => {
+                    vibrate([18, 22, 30]);
+                    sendInput({ type: 'pick_upgrade', upgradeId: card.id });
+                  }}
+                  className={`tactile-btn p-4 rounded-2xl border-2 text-left transition flex items-center justify-between gap-3 ${
+                    isPicked
+                      ? 'bg-emerald-500/35 border-emerald-300 ring-2 ring-white'
+                      : pickedUpgradeId
+                      ? 'bg-white/5 border-white/10 opacity-45'
+                      : 'bg-slate-900/90 border-white/30 hover:border-amber-300'
+                  }`}
+                  style={!pickedUpgradeId ? { boxShadow: `0 5px 0 ${card.accent}66` } : undefined}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase text-slate-950"
+                        style={{ backgroundColor: card.accent }}
+                      >
+                        {card.tag}
+                      </span>
+                      <span className="font-display font-black text-base text-white leading-tight">{card.title}</span>
+                    </div>
+                    <div className="text-xs font-bold text-white/85 leading-snug">{card.desc}</div>
+                  </div>
+                  {isPicked && <Check className="w-6 h-6 text-emerald-300 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+
+          {recentPerks.length > 0 && (
+            <div className="text-center text-[10px] font-extrabold opacity-75">
+              Your Build: {recentPerks.join(' · ')}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // 2. SQUAD DOWN — CONTINUE? SCREEN ON PHONE
+    if (phaseMode === 'continue_prompt') {
+      return (
+        <div
+          data-testid="phone-continue-screen"
+          className="controller-surface flex-1 flex flex-col items-center justify-center p-5 text-center gap-4"
+        >
+          <div className="px-4 py-1 rounded-full bg-rose-600 text-white text-xs font-black uppercase tracking-wider animate-pulse">
+            Squad Down · {Math.max(1, Math.ceil(phaseTimer))}s
+          </div>
+          <h2 className="font-arcade text-4xl text-amber-300 game-stroke-lg">CONTINUE?</h2>
+          <p className="text-sm font-bold text-white/90 max-w-xs">
+            {continuesLeft} Tactical Drop{continuesLeft === 1 ? '' : 's'} remaining — keep ALL weapons &amp; upgrades!
+          </p>
+          {player.isVip ? (
+            <div className="w-full space-y-2.5 pt-2">
+              <button
+                type="button"
+                data-testid="phone-use-continue-btn"
+                onClick={() => {
+                  vibrate([25, 25, 45]);
+                  getSocket().emit('control:coop_action', { action: 'use_continue' });
+                }}
+                className="tactile-btn btn-3d-emerald w-full py-4 rounded-2xl font-arcade text-xl tracking-wide"
+              >
+                DROP BACK IN! ({continuesLeft} LEFT)
+              </button>
+              <button
+                type="button"
+                data-testid="phone-decline-continue-btn"
+                onClick={() => getSocket().emit('control:coop_action', { action: 'decline_continue' })}
+                className="tactile-btn w-full py-3 rounded-2xl bg-white/10 border border-white/20 font-bold text-sm"
+              >
+                End Run &amp; View Debrief
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs font-bold opacity-75">Waiting for VIP / TV Host to deploy Tactical Drop…</p>
+          )}
+        </div>
+      );
+    }
+
+    // 3. BOSS DEFEATED — LOOP ESCALATION OR EXTRACT ON PHONE
+    if (phaseMode === 'loop_choice') {
+      return (
+        <div
+          data-testid="phone-loop-screen"
+          className="controller-surface flex-1 flex flex-col items-center justify-center p-5 text-center gap-4"
+        >
+          <div className="px-4 py-1 rounded-full bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider">
+            Boss Defeated · Loop {loopNum} Complete!
+          </div>
+          <h2 className="font-arcade text-3xl text-white game-stroke-lg">KEEP PUSHING?</h2>
+          <p className="text-sm font-bold text-amber-100 max-w-xs">
+            Enter Loop {loopNum + 1} Overdrive to keep your entire build, earn +1 Continue &amp; fight mutated hordes — or Extract for victory!
+          </p>
+          {player.isVip ? (
+            <div className="w-full space-y-2.5 pt-2">
+              <button
+                type="button"
+                data-testid="phone-next-loop-btn"
+                onClick={() => {
+                  vibrate([25, 20, 45]);
+                  getSocket().emit('control:coop_action', { action: 'next_loop' });
+                }}
+                className="tactile-btn btn-3d-primary w-full py-4 rounded-2xl font-arcade text-xl tracking-wide"
+              >
+                ENTER LOOP {loopNum + 1} OVERDRIVE!
+              </button>
+              <button
+                type="button"
+                data-testid="phone-extract-btn"
+                onClick={() => getSocket().emit('control:coop_action', { action: 'extract_win' })}
+                className="tactile-btn btn-3d-gold w-full py-3.5 rounded-2xl font-display font-black text-base"
+              >
+                Extract to Chopper (Win!)
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs font-bold opacity-75">VIP / TV Host chooses Loop {loopNum + 1} or Extraction…</p>
+          )}
+        </div>
+      );
+    }
+
+    const fireOnce = (aimX = shooterAimRef.current.x, aimY = shooterAimRef.current.y) => {
+      if (downed || inCover) return;
+      vibrate(weapon === 'shotgun' || weapon === 'magnum' ? [22, 16, 26] : 14);
+      sendInput({ type: 'shoot', x: aimX, y: aimY });
+      setShooterMuzzleKick(true);
+      setTimeout(() => setShooterMuzzleKick(false), 85);
+    };
+
+    const updateTouchAim = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (shooterGyroOn) setShooterGyroOn(false);
+      const rect = e.currentTarget.getBoundingClientRect();
+      const nx = Math.max(-0.96, Math.min(0.96, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+      const ny = Math.max(-0.9, Math.min(0.9, ((e.clientY - rect.top) / rect.height) * 2 - 1));
+      setShooterAim({ x: nx, y: ny });
+      sendInput({ type: 'aim', x: nx, y: ny });
+      return { x: nx, y: ny };
+    };
+
+    const hpPct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
+
+    return (
+      <div
+        data-testid="shooter-controller"
+        className="controller-surface flex-1 flex flex-col p-3 gap-2.5 min-h-0"
+      >
+        {/* Tactical Vitals & Mode Strip */}
+        <div className="rounded-2xl glass-dark p-2.5 space-y-2 shrink-0 border border-rose-400/35">
+          <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Heart className={`w-4 h-4 ${hpPct <= 30 ? 'text-rose-500 animate-pulse' : 'text-emerald-400'}`} />
+              <span className="font-display font-black text-sm">
+                {downed ? 'DOWNED!' : `${hp}/${maxHp}`}
+              </span>
+              {shields > 0 && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-400/25 border border-sky-300/60 text-sky-200 font-black">
+                  🛡 {shields}
+                </span>
+              )}
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-amber-200 font-black">
+                L{loopNum} · S{stageNum}/4
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {gyroAiming && (
+                <button
+                  type="button"
+                  data-testid="shooter-zero-btn"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    motion.zeroHeading();
+                    motion.recenter();
+                    setShooterAim({ x: 0, y: 0 });
+                    sendInput({ type: 'aim', x: 0, y: 0 });
+                    showSwingFlash('SIGHT CENTERED!');
+                    vibrate([12, 20, 12]);
+                  }}
+                  className="tactile-btn px-2.5 py-1 rounded-lg bg-sky-500/30 border border-sky-300/60 text-[11px] font-black text-sky-100 flex items-center gap-1"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>Zero Aim</span>
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="shooter-aim-mode-btn"
+                onClick={() => {
+                  const next = !gyroAiming;
+                  setShooterGyroOn(next);
+                  if (next && motion.status === 'prompt') void motion.requestPermission();
+                  else if (next) {
+                    motion.zeroHeading();
+                    motion.recenter();
+                  }
+                  vibrate(12);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-black border flex items-center gap-1 ${
+                  gyroAiming ? 'btn-3d-gold !transform-none !shadow' : 'bg-white/10 border-white/25'
+                }`}
+              >
+                <Target className="w-3 h-3" />
+                <span>{gyroAiming ? 'Gyro Gun' : 'Touch Aim'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Health Bar + Weapon Switcher */}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 h-2.5 rounded-full bg-slate-950 border border-white/20 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  hpPct > 55 ? 'bg-emerald-400' : hpPct > 28 ? 'bg-amber-400' : 'bg-rose-500'
+                }`}
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+            {primaryWeapon ? (
+              <button
+                type="button"
+                data-testid="shooter-swap-weapon-btn"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  vibrate(14);
+                  sendInput({ type: 'switch_weapon' });
+                }}
+                className="tactile-btn px-2.5 py-1 rounded-lg bg-amber-400/25 border border-amber-300/60 text-[10px] font-black text-amber-200 whitespace-nowrap"
+              >
+                {weapon === 'pistol' ? `SWAP → ${primaryLabel?.split(' ')[0]}` : 'SWAP → PISTOL'}
+              </button>
+            ) : null}
+            <div className="text-[11px] font-black tracking-wide text-amber-300 whitespace-nowrap">
+              {weaponLabel} · {reloading ? 'RELOAD…' : `${ammo}/${maxAmmo}`}
+            </div>
+          </div>
+
+          {/* Crisp Bullet Pips */}
+          <div className="flex items-center gap-1 flex-wrap">
+            {Array.from({ length: Math.min(maxAmmo, 18) }).map((_, idx) => {
+              const ratio = maxAmmo > 18 ? (ammo / maxAmmo) * 18 : ammo;
+              const filled = idx < Math.ceil(ratio);
+              return (
+                <span
+                  key={idx}
+                  className={`h-2 flex-1 min-w-[6px] max-w-[14px] rounded-sm transition-colors ${
+                    filled
+                      ? weapon === 'magnum'
+                        ? 'bg-amber-300 shadow-[0_0_6px_#FDE047]'
+                        : weapon === 'shotgun'
+                        ? 'bg-orange-400'
+                        : weapon === 'smg'
+                        ? 'bg-cyan-300'
+                        : weapon === 'burst'
+                        ? 'bg-purple-400'
+                        : 'bg-rose-400'
+                      : 'bg-white/15'
+                  }`}
+                />
+              );
+            })}
+            {combo >= 3 && (
+              <span className="ml-1 px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-black">
+                {combo}x COMBO
+              </span>
+            )}
+          </div>
+        </div>
+
+        {renderMotionPromptBanner()}
+
+        {/* MAIN TRIGGER / AIM PAD */}
+        {downed ? (
+          <div className="flex-1 rounded-[2rem] bg-rose-950/80 border-2 border-rose-400/70 flex flex-col items-center justify-center text-center p-5 gap-2">
+            <div className="font-arcade text-3xl text-rose-300 animate-pulse">DOWNED!</div>
+            <p className="text-sm font-bold text-rose-100 max-w-xs">
+              Wait for a teammate to shoot your Revive Beacon or a Green Herb Medkit!
+            </p>
+          </div>
+        ) : gyroAiming ? (
+          <div
+            data-testid="shooter-trigger-pad"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              try {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              } catch {
+                // ignore
+              }
+              setShooterTriggerHeld(true);
+              fireOnce();
+            }}
+            onPointerUp={() => setShooterTriggerHeld(false)}
+            onPointerCancel={() => setShooterTriggerHeld(false)}
+            className={`relative flex-1 rounded-[2rem] border-2 overflow-hidden flex flex-col items-center justify-center text-center p-4 transition-all select-none touch-none ${
+              inCover
+                ? 'bg-slate-900/95 border-sky-400/70 shadow-[inset_0_0_40px_rgba(56,189,248,0.25)]'
+                : shooterMuzzleKick
+                ? 'bg-gradient-to-br from-amber-500/80 via-rose-600/85 to-slate-950 border-amber-200 scale-[0.99]'
+                : ammo === 0
+                ? 'bg-gradient-to-b from-rose-950/90 to-slate-950 border-rose-500/80'
+                : 'bg-gradient-to-b from-rose-700/80 via-red-800/85 to-slate-950 border-rose-300/75 shadow-[inset_0_3px_0_rgba(255,255,255,0.28),0_12px_30px_rgba(225,29,72,0.35)]'
+            }`}
+          >
+            <div
+              className="absolute w-9 h-9 rounded-full border-2 border-amber-300/70 pointer-events-none flex items-center justify-center opacity-75"
+              style={{
+                left: `${(shooterAim.x + 1) * 50}%`,
+                top: `${(shooterAim.y + 1) * 50}%`,
+                marginLeft: -18,
+                marginTop: -18,
+              }}
+            >
+              <div className="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#FB7185]" />
+            </div>
+
+            <div className="relative z-10 pointer-events-none flex flex-col items-center gap-1.5">
+              <Crosshair className={`w-12 h-12 ${inCover ? 'text-sky-300' : 'text-amber-300'}`} />
+              <div className="font-arcade text-3xl tracking-wide game-stroke-sm">
+                {inCover
+                  ? 'IN COVER!'
+                  : reloading
+                  ? 'RELOADING…'
+                  : ammo === 0
+                  ? 'TAP COVER TO RELOAD!'
+                  : 'TAP TO SHOOT!'}
+              </div>
+              <p className="text-xs font-extrabold text-white/90 max-w-xs">
+                {lastSwingFeedback ||
+                  callout ||
+                  (inCover
+                    ? 'Protected from enemy attacks! Release COVER to pop up & fire.'
+                    : 'Point phone at the TV to aim — tap or hold anywhere here to fire!')}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col gap-2 min-h-0">
+            <div
+              data-testid="shooter-aim-pad"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                shooterPointerRef.current = e.pointerId;
+                const pos = updateTouchAim(e);
+                fireOnce(pos.x, pos.y);
+                try {
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                } catch {
+                  // ignore
+                }
+              }}
+              onPointerMove={(e) => {
+                if (shooterPointerRef.current === e.pointerId) updateTouchAim(e);
+              }}
+              onPointerUp={(e) => {
+                if (shooterPointerRef.current === e.pointerId) shooterPointerRef.current = null;
+              }}
+              onPointerCancel={(e) => {
+                if (shooterPointerRef.current === e.pointerId) shooterPointerRef.current = null;
+              }}
+              className="relative flex-1 rounded-[1.75rem] wii-chassis border-2 border-rose-400/55 overflow-hidden flex items-center justify-center touch-none"
+            >
+              <div className="w-40 h-40 rounded-full border border-rose-300/15 pointer-events-none flex items-center justify-center">
+                <div className="w-20 h-20 rounded-full border border-rose-300/25" />
+              </div>
+              <div className="absolute bottom-2.5 text-[11px] font-bold opacity-75 pointer-events-none text-center px-3">
+                {callout || 'TAP OR DRAG TO AIM & SHOOT ON TV'}
+              </div>
+              <div
+                className="absolute w-11 h-11 rounded-full border-4 border-rose-400 shadow-[0_0_16px_rgba(244,63,94,0.85)] pointer-events-none flex items-center justify-center"
+                style={{
+                  left: `${(shooterAim.x + 1) * 50}%`,
+                  top: `${(shooterAim.y + 1) * 50}%`,
+                  marginLeft: -22,
+                  marginTop: -22,
+                }}
+              >
+                <div className="w-2.5 h-2.5 rounded-full bg-amber-300" />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="primary-action-btn"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setShooterTriggerHeld(true);
+                fireOnce();
+              }}
+              onPointerUp={() => setShooterTriggerHeld(false)}
+              onPointerCancel={() => setShooterTriggerHeld(false)}
+              className="tactile-btn btn-3d-primary py-3.5 rounded-2xl font-arcade text-xl tracking-wide flex items-center justify-center gap-2 shrink-0 touch-none"
+            >
+              <Crosshair className="w-5 h-5" />
+              <span>{reloading ? 'RELOADING…' : 'FIRE WEAPON!'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* BOTTOM TACTICAL BAR: TIME CRISIS COVER PEDAL (PULSES RED ON DANGER!) + RELOAD */}
+        <div className="grid grid-cols-12 gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="shooter-cover-btn"
+            disabled={downed}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              try {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              } catch {
+                // ignore
+              }
+              vibrate(18);
+              setShooterCoverHeld(true);
+              setShooterTriggerHeld(false);
+              sendInput({ type: 'cover', active: true });
+            }}
+            onPointerUp={() => {
+              setShooterCoverHeld(false);
+              sendInput({ type: 'cover', active: false });
+            }}
+            onPointerCancel={() => {
+              setShooterCoverHeld(false);
+              sendInput({ type: 'cover', active: false });
+            }}
+            className={`col-span-8 tactile-btn py-4 rounded-2xl font-display font-black text-base flex items-center justify-center gap-2 touch-none disabled:opacity-40 ${
+              inCover
+                ? 'btn-3d-sky ring-2 ring-white'
+                : targetedByDanger
+                ? 'btn-3d-primary animate-pulse ring-2 ring-amber-300'
+                : 'bg-slate-800/95 border-2 border-sky-400/65 text-sky-100 shadow-[0_5px_0_#075985]'
+            }`}
+          >
+            <Shield className="w-5 h-5 shrink-0" />
+            <span>
+              {inCover
+                ? 'DUCKED IN COVER!'
+                : targetedByDanger
+                ? 'DANGER! HOLD COVER!'
+                : 'HOLD: COVER & RELOAD'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="shooter-reload-btn"
+            disabled={downed || reloading || ammo >= maxAmmo}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              vibrate(14);
+              sendInput({ type: 'reload' });
+            }}
+            className="col-span-4 tactile-btn btn-3d-gold py-4 rounded-2xl font-display font-black text-sm flex items-center justify-center gap-1.5 touch-none disabled:opacity-40"
+          >
+            <RotateCw className={`w-4 h-4 ${reloading ? 'animate-spin' : ''}`} />
+            <span>RELOAD</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ======================================================
+  // 3C. QUACKOCALYPSE — WACKY TWIN-STICK / PHONE CHAOS PAD
+  // ======================================================
+  if (layout === 'twin_stick') {
+    const playersList = (snapshot.state.players as Array<Record<string, unknown>>) || [];
+    const me = playersList.find((p) => p.playerId === player.id);
+    const phaseMode = String(snapshot.state.phaseMode ?? 'combat');
+    const phaseTimer = Number(snapshot.state.phaseTimer ?? 0);
+    const loopNum = Number(snapshot.state.loop ?? 1);
+    const continuesLeft = Number(snapshot.state.continuesLeft ?? 0);
+    const hp = Number(me?.hp ?? 100);
+    const maxHp = Number(me?.maxHp ?? 100);
+    const downed = Boolean(me?.downed);
+    const weapon = String(me?.weapon ?? 'baguette').toUpperCase();
+    const upgradeChoices = (me?.upgradeChoices as Array<{ id: string; title: string; desc: string; accent: string; tag: string }>) || [];
+    const pickedUpgradeId = me?.pickedUpgradeId ? String(me.pickedUpgradeId) : null;
+
+    if (phaseMode === 'upgrade') {
+      return (
+        <div
+          data-testid="phone-armory-screen"
+          className="controller-surface flex-1 flex flex-col p-3.5 gap-3 overflow-y-auto overscroll-contain"
+        >
+          <div className="rounded-2xl glass-dark border-2 border-amber-300/60 p-3 text-center">
+            <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+              Aisle Cleared · Wacky Mutation · {Math.max(1, Math.ceil(phaseTimer))}s
+            </div>
+            <h2 className="font-arcade text-2xl game-stroke-sm mt-0.5">
+              {pickedUpgradeId ? 'MUTATION LOCKED!' : 'PICK 1 MUTATION'}
+            </h2>
+          </div>
+          <div className="flex-1 flex flex-col gap-2.5 justify-center">
+            {upgradeChoices.map((card, idx) => {
+              const isPicked = pickedUpgradeId === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  data-testid={`phone-upgrade-card-${idx}`}
+                  disabled={Boolean(pickedUpgradeId)}
+                  onClick={() => {
+                    vibrate([18, 22, 30]);
+                    sendInput({ type: 'pick_upgrade', upgradeId: card.id });
+                  }}
+                  className={`tactile-btn p-4 rounded-2xl border-2 text-left transition flex items-center justify-between gap-3 ${
+                    isPicked
+                      ? 'bg-emerald-500/35 border-emerald-300 ring-2 ring-white'
+                      : pickedUpgradeId
+                      ? 'bg-white/5 border-white/10 opacity-45'
+                      : 'bg-slate-900/90 border-white/30'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase text-slate-950"
+                        style={{ backgroundColor: card.accent }}
+                      >
+                        {card.tag}
+                      </span>
+                      <span className="font-display font-black text-base text-white">{card.title}</span>
+                    </div>
+                    <div className="text-xs font-bold text-white/85">{card.desc}</div>
+                  </div>
+                  {isPicked && <Check className="w-6 h-6 text-emerald-300 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    if (phaseMode === 'continue_prompt' || phaseMode === 'loop_choice') {
+      const isLoop = phaseMode === 'loop_choice';
+      return (
+        <div className="controller-surface flex-1 flex flex-col items-center justify-center p-5 text-center gap-4">
+          <h2 className="font-arcade text-3xl text-amber-300 game-stroke-lg">
+            {isLoop ? `LOOP ${loopNum} CONQUERED!` : `CONTINUE? (${continuesLeft} LEFT)`}
+          </h2>
+          {player.isVip ? (
+            <div className="w-full space-y-2.5">
+              <button
+                type="button"
+                onClick={() => getSocket().emit('control:coop_action', { action: isLoop ? 'next_loop' : 'use_continue' })}
+                className="tactile-btn btn-3d-emerald w-full py-4 rounded-2xl font-arcade text-xl"
+              >
+                {isLoop ? `ENTER LOOP ${loopNum + 1} HYPER-MALL!` : 'TROLLEY RESPAWN!'}
+              </button>
+              <button
+                type="button"
+                onClick={() => getSocket().emit('control:coop_action', { action: isLoop ? 'extract_win' : 'decline_continue' })}
+                className="tactile-btn btn-3d-gold w-full py-3.5 rounded-2xl font-display font-black text-base"
+              >
+                {isLoop ? 'Check Out & Win!' : 'End Run'}
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs font-bold opacity-80">Waiting for VIP / TV Host…</p>
+          )}
+        </div>
+      );
+    }
+
+    const hpPct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
+    return (
+      <div data-testid="twinstick-controller" className="controller-surface flex-1 flex flex-col p-3.5 gap-3">
+        <div className="rounded-2xl glass-dark p-2.5 flex items-center justify-between gap-2 border border-amber-300/35">
+          <div className="flex items-center gap-2">
+            <Heart className={`w-4 h-4 ${hpPct <= 30 ? 'text-rose-500 animate-pulse' : 'text-emerald-400'}`} />
+            <span className="font-display font-black text-sm">{downed ? 'FLIPPED!' : `${hp}/${maxHp}`}</span>
+          </div>
+          <span className="text-xs font-black text-amber-300">
+            L{loopNum} · {weapon}
+          </span>
+        </div>
+
+        <div className="flex-1 flex items-center justify-between gap-3">
+          <div className="flex flex-col items-center gap-2">
+            <VirtualJoystick
+              color={player.color}
+              onMove={(x, y) => sendInput({ type: 'move', x, y })}
+            />
+            <span className="text-[10px] font-black uppercase tracking-wider opacity-75">Drift Cart</span>
+          </div>
+
+          <div className="flex-1 flex flex-col gap-3 h-full justify-center">
+            <button
+              type="button"
+              data-testid="primary-action-btn"
+              disabled={downed}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                vibrate(15);
+                sendInput({ type: 'fire', active: true });
+              }}
+              onPointerUp={() => sendInput({ type: 'fire', active: false })}
+              onPointerCancel={() => sendInput({ type: 'fire', active: false })}
+              className="tactile-btn btn-3d-primary flex-1 rounded-3xl font-arcade text-2xl flex flex-col items-center justify-center gap-1 touch-none disabled:opacity-40"
+            >
+              <Flame className="w-8 h-8" />
+              <span>FIRE!</span>
+            </button>
+            <button
+              type="button"
+              data-testid="twinstick-dash-btn"
+              disabled={downed}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                vibrate([18, 16, 24]);
+                sendInput({ type: 'dash' });
+              }}
+              className="tactile-btn btn-3d-sky py-4 rounded-2xl font-display font-black text-base touch-none disabled:opacity-40"
+            >
+              BELLY-FLOP DASH!
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

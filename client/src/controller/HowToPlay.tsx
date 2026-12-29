@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { GAME_MAP } from '@shared/games';
-import { GAME_INSTRUCTIONS } from '@shared/instructions';
+import { getGameInstructions } from '@shared/instructions';
 import type { GameId } from '@shared/types';
 import { Hand, HelpCircle, Home, Smartphone, X } from 'lucide-react';
 import { GameEmblem } from '../components/GameArtwork';
@@ -13,7 +13,7 @@ export const HowToPlaySteps: React.FC<{ gameId: GameId; mode: ControlMode; compa
   mode,
   compact,
 }) => {
-  const info = GAME_INSTRUCTIONS[gameId];
+  const info = getGameInstructions(gameId);
   const steps = mode === 'motion' && info.motion ? info.motion : info.touch;
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
@@ -82,7 +82,7 @@ export const HowToPlaySheet: React.FC<{
 
   if (!open) return null;
   const def = GAME_MAP[gameId];
-  const info = GAME_INSTRUCTIONS[gameId];
+  const info = getGameInstructions(gameId);
 
   return (
     <div
@@ -129,6 +129,8 @@ export const HowToPlaySheet: React.FC<{
             <p className="text-[11px] font-semibold opacity-70 leading-snug">
               {gameId === 'archery'
                 ? 'Switch any time with the Gyro Scope / Touch Drag button at the top of your controller.'
+                : gameId === 'deadsector'
+                ? 'Switch any time with the Gyro Gun / Touch Aim button at the top of your controller.'
                 : 'Switch any time with the Touch Backup / Wii Motion button at the bottom of your controller.'}
             </p>
           </>

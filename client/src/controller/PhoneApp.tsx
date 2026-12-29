@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AVATAR_OPTIONS, HAT_OPTIONS, PLAYER_COLORS } from '@shared/avatars';
 import { CUPS } from '@shared/cups';
-import { GAMES } from '@shared/games';
+import { COOP_GAMES, GAMES } from '@shared/games';
 import type {
   GameId,
   GameSnapshot,
@@ -10,7 +10,7 @@ import type {
   PlayerProfile,
   RoomSnapshot,
 } from '@shared/types';
-import { Crown, Dice5, Gamepad2, Home, Rocket, RotateCcw, Shuffle, Smartphone, Sparkles, Target, Wifi, WifiOff } from 'lucide-react';
+import { Crosshair, Crown, Dice5, Gamepad2, Home, Pause, Play, Rocket, RotateCcw, Save, Shuffle, Smartphone, Sparkles, Target, Wifi, WifiOff } from 'lucide-react';
 import {
   BrandCrest,
   CupEmblemSvg,
@@ -87,6 +87,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
   const [vipPanel, setVipPanel] = useState<'toys' | 'remote' | 'practice'>('toys');
   const [showMotionLab, setShowMotionLab] = useState(false);
   const [showHowTo, setShowHowTo] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
   const [scorePop, setScorePop] = useState<string>('');
   const [hitPulse, setHitPulse] = useState<'none' | 'score' | 'danger'>('none');
   const [phoneShake, setPhoneShake] = useState<{ key: number; px: number }>({ key: 0, px: 0 });
@@ -614,6 +615,22 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
               <span>Reset</span>
             </button>
           )}
+          {inGame && room.phase === 'playing' && (
+            <button
+              type="button"
+              data-testid="phone-pause-btn"
+              onClick={() => sendControl('control:toggle_pause')}
+              className={`tactile-btn px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1 ${
+                room.paused || gameSnap?.paused
+                  ? 'bg-amber-400 text-slate-950 border-white'
+                  : 'bg-white/12 border-white/25 text-white'
+              }`}
+              title={room.paused || gameSnap?.paused ? 'Resume Game' : 'Pause Game'}
+            >
+              {room.paused || gameSnap?.paused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}
+              <span>{room.paused || gameSnap?.paused ? 'Resume' : 'Pause'}</span>
+            </button>
+          )}
           {inGame && gameSnap && (
             <HowToPlayButton
               onClick={() => {
@@ -641,6 +658,98 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
           {connected ? <Wifi className="w-4 h-4 text-emerald-400" /> : <WifiOff className="w-4 h-4 text-rose-400" />}
         </div>
       </div>
+
+      {/* Phone Pause Overlay */}
+      {inGame && room.phase === 'playing' && (room.paused || gameSnap?.paused) && (
+        <div
+          data-testid="phone-pause-overlay"
+          className="fixed inset-0 z-40 bg-slate-950/88 backdrop-blur-md flex items-center justify-center p-5"
+        >
+          <div className="w-full max-w-sm rounded-[2rem] glass-dark border-2 border-amber-300/50 p-6 text-center space-y-4 animate-pop-in">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider">
+              <Pause className="w-3.5 h-3.5" />
+              <span>Game Paused</span>
+            </div>
+            <h2 className="font-arcade text-3xl game-stroke-sm">PAUSED</h2>
+            <p className="text-xs font-bold text-white/80">
+              {room.pausedBy || gameSnap?.pausedBy ? `Paused by ${room.pausedBy || gameSnap?.pausedBy}` : 'Game is paused'}
+            </p>
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="phone-resume-btn"
+                onClick={() => sendControl('control:set_paused', { paused: false })}
+                className="tactile-btn btn-3d-emerald w-full py-3.5 rounded-2xl font-display font-black text-lg flex items-center justify-center gap-2"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                <span>Resume Game</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMotionLab(true)}
+                className="tactile-btn btn-3d-sky w-full py-3 rounded-2xl font-display font-bold text-sm flex items-center justify-center gap-2"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>Calibrate Motion &amp; Aim</span>
+              </button>
+              {room.mode === 'coop' && (
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    data-testid="phone-pause-save-btn"
+                    onClick={() => {
+                      vibrate(20);
+                      getSocket().emit('control:save_coop', {}, (resp?: { ok?: boolean; error?: string }) => {
+                        if (resp?.ok) {
+                          setSaveNotice('✓ Saved on TV! Resume anytime from Co-Op Lobby.');
+                          setTimeout(() => setSaveNotice(''), 3500);
+                        } else if (resp?.error) {
+                          setSaveNotice(resp.error);
+                          setTimeout(() => setSaveNotice(''), 3500);
+                        }
+                      });
+                    }}
+                    className="tactile-btn btn-3d-gold w-full py-3 rounded-2xl font-display font-black text-sm flex items-center justify-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Save Co-Op Progress</span>
+                  </button>
+                  {saveNotice && (
+                    <div
+                      data-testid="phone-save-notice"
+                      className="text-[11px] font-black text-emerald-300 bg-emerald-500/20 border border-emerald-300/45 rounded-xl px-3 py-1.5"
+                    >
+                      {saveNotice}
+                    </div>
+                  )}
+                </div>
+              )}
+              {joinedPlayer.isVip && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="phone-pause-restart-btn"
+                    onClick={() => sendControl('control:restart_game')}
+                    className="tactile-btn w-full py-3 rounded-2xl bg-white/12 border border-white/25 font-display font-bold text-sm flex items-center justify-center gap-2"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Restart</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="phone-pause-lobby-btn"
+                    onClick={() => sendControl('control:return_lobby')}
+                    className="tactile-btn w-full py-3 rounded-2xl bg-rose-600/35 border border-rose-400/50 font-display font-bold text-sm flex items-center justify-center gap-2"
+                  >
+                    <Home className="w-4 h-4" />
+                    <span>Exit to Lobby</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <MotionCalibrationSheet open={showMotionLab} onClose={() => setShowMotionLab(false)} />
       {gameSnap && (
@@ -816,6 +925,30 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
                 >
                   + Add AI Bot
                 </button>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-gradient-to-br from-rose-700/80 via-red-900/85 to-slate-950 border-2 border-rose-300/55 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Co-Op Campaigns · 1–4 Players</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-black">NEW</span>
+                </div>
+                {COOP_GAMES.map((cg) => (
+                  <button
+                    key={cg.id}
+                    data-testid={`remote-coop-${cg.id}`}
+                    onClick={() => sendControl('control:start_coop', { gameId: cg.id })}
+                    className="tactile-btn btn-3d-primary w-full p-3 rounded-xl text-left flex items-center gap-3"
+                  >
+                    <GameEmblem gameId={cg.id} size={38} />
+                    <div className="min-w-0">
+                      <div className="font-display font-black text-base leading-tight">{cg.title}</div>
+                      <div className="text-[11px] opacity-90 truncate">{cg.subtitle}</div>
+                    </div>
+                  </button>
+                ))}
               </div>
 
               <button
@@ -1054,7 +1187,7 @@ export const PhoneApp: React.FC<PhoneAppProps> = ({ initialRoomCode = '' }) => {
 
           {joinedPlayer.isVip ? (
             <div data-testid="remote-results" className="w-full space-y-2.5 mt-2">
-              {room.phase === 'game_results' && (room.mode === 'quickplay' || room.mode === 'practice') ? (
+              {room.phase === 'game_results' && (room.mode === 'quickplay' || room.mode === 'practice' || room.mode === 'coop') ? (
                 <>
                   <button
                     data-testid="remote-replay"

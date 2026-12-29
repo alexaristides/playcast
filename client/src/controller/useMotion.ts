@@ -81,6 +81,7 @@ interface Consumer {
   profile: SwingProfile;
   onSwing?: (result: SwingResult) => void;
   onTilt?: (tilt: CalibratedTilt) => void;
+  onPointerAim?: (aim: { x: number; y: number }) => void;
   onPose?: (packet: number[]) => void;
   setLiveTilt: (tilt: CalibratedTilt) => void;
   setLiveIntensity: (value: number) => void;
@@ -245,6 +246,29 @@ function deliverPose(now: number): void {
   for (const c of enabledConsumers()) c.onPose?.(packet);
 }
 
+let lastPointerSentAt = 0;
+let lastSentPointer: { x: number; y: number } = { x: 0, y: 0 };
+
+function deliverPointerAim(now: number): void {
+  const since = now - lastPointerSentAt;
+  if (since < 24) return;
+  let wanted = false;
+  for (const c of consumers.values()) {
+    if (c.enabled && c.onPointerAim) {
+      wanted = true;
+      break;
+    }
+  }
+  if (!wanted) return;
+  const aim = engine.getPointerAim();
+  if (!aim) return;
+  const moved = Math.abs(aim.x - lastSentPointer.x) > 0.004 || Math.abs(aim.y - lastSentPointer.y) > 0.004;
+  if (!moved && since < 110) return;
+  lastPointerSentAt = now;
+  lastSentPointer = aim;
+  for (const c of enabledConsumers()) c.onPointerAim?.(aim);
+}
+
 function handleMotion(ev: DeviceMotionEvent): void {
   const now = performance.now();
   const sample = motionSampleFromEvent(ev as unknown as DeviceMotionLike, now);
@@ -268,6 +292,7 @@ function handleMotion(ev: DeviceMotionEvent): void {
   }
 
   if (swing && target) deliverSwing(target, swing);
+  deliverPointerAim(now);
   deliverPose(now);
 }
 
@@ -427,6 +452,7 @@ export function useMotionController(options: {
   profile?: SwingProfile;
   onSwing?: (result: SwingResult) => void;
   onTilt?: (tilt: CalibratedTilt) => void;
+  onPointerAim?: (aim: { x: number; y: number }) => void;
   /** Live pose packets for the TV's mirror of the phone (see encodePose). */
   onPose?: (packet: number[]) => void;
 }) {
@@ -452,6 +478,7 @@ export function useMotionController(options: {
   consumerRef.current.profile = options.profile ?? 'generic';
   consumerRef.current.onSwing = options.onSwing;
   consumerRef.current.onTilt = options.onTilt;
+  consumerRef.current.onPointerAim = options.onPointerAim;
   consumerRef.current.onPose = options.onPose;
 
   useEffect(() => {
